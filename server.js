@@ -68,6 +68,13 @@ async function migrate() {
     id SERIAL PRIMARY KEY, partner_id INTEGER NOT NULL, region TEXT NOT NULL, sort INTEGER NOT NULL DEFAULT 0,
     data JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
   await q(`CREATE TABLE IF NOT EXISTS sales_sets(src TEXT PRIMARY KEY, meta JSONB NOT NULL, data BYTEA NOT NULL, uploaded_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+  await q(`CREATE TABLE IF NOT EXISTS worksheets(
+    id SERIAL PRIMARY KEY, title TEXT NOT NULL, meta JSONB NOT NULL, status TEXT NOT NULL DEFAULT 'open', created_by TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+  await q(`CREATE TABLE IF NOT EXISTS ws_rows(
+    id SERIAL PRIMARY KEY, ws_id INTEGER NOT NULL REFERENCES worksheets(id) ON DELETE CASCADE, seq INTEGER NOT NULL,
+    region TEXT NOT NULL, country TEXT, data JSONB NOT NULL, updated_by TEXT, updated_at TIMESTAMPTZ)`);
+  await q('CREATE INDEX IF NOT EXISTS ws_rows_ws ON ws_rows(ws_id, region)');
   await q(`CREATE TABLE IF NOT EXISTS fieldwork(
     id SERIAL PRIMARY KEY, region TEXT NOT NULL, data JSONB NOT NULL, created_by TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
@@ -625,6 +632,178 @@ app.get('/api/priority/export.xlsx', auth, wrap(async (req, res) => {
   }
   if (!regionList.length) wb.addWorksheet('No data').addRow(['No priority rows for this selection.']);
   const name = `Aculife-IB_Task_Sheet_${want && want !== 'ALL' ? want.replace(/\s+/g, '_') : 'All_Regions'}_${today}.xlsx`;
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="${name}"`);
+  await wb.xlsx.write(res); res.end();
+}));
+
+/* ------------------------------------------------------------------ */
+/* Working Sheets – admin uploads any Excel; each region fills its rows */
+/* ------------------------------------------------------------------ */
+const WS_PARSED = new Map(); // token -> { at, file, sheets:[{name, rows:[[...]]}] }
+const wsCell = v => {
+  if (v === null || v === undefined) return '';
+  if (v instanceof Date) return isNaN(v) ? '' : v.toISOString().slice(0, 10);
+  if (typeof v === 'object') { if ('result' in v) return wsCell(v.result); if (v.richText) return v.richText.map(t => t.text).join(''); if ('text' in v) return String(v.text); if (v.error) return ''; return ''; }
+  if (typeof v === 'number') return Math.round(v * 1e6) / 1e6;
+  return String(v).slice(0, 2000);
+};
+const wnorm = s => String(s == null ? '' : s).toUpperCase().replace(/\s+/g, ' ').trim();
+function wsGuessHeader(rows) { for (let i = 0; i < Math.min(rows.length, 15); i++) { if ((rows[i] || []).filter(x => x !== '' && x !== null).length >= 2) return i; } return 0; }
+const wsFilled = v => v !== '' && v !== null && v !== undefined;
+app.post('/api/worksheets/parse', auth, express.raw({ type: () => true, limit: '30mb' }), wrap(async (req, res) => {
+  if (!isSuper(req.user)) return bad(res, 'Only the super-admin (ADMIN) can upload working sheets', 403);
+  if (!req.body || !req.body.length) return bad(res, 'No file received');
+  const ExcelJS = require('exceljs'); const wb = new ExcelJS.Workbook();
+  try { await wb.xlsx.load(req.body); } catch (e) { return bad(res, 'Could not read the file – please upload an Excel .xlsx file'); }
+  const sheets = [];
+  wb.eachSheet(ws => {
+    if (ws.state && ws.state !== 'visible') return;
+    const rows = []; const maxC = Math.min(ws.columnCount || 0, 80);
+    ws.eachRow({ includeEmpty: true }, (row, n) => { if (n > 6000) return; const a = []; for (let c = 1; c <= maxC; c++) a.push(wsCell(row.getCell(c).value)); rows[n - 1] = a; });
+    for (let i = 0; i < rows.length; i++) if (!rows[i]) rows[i] = [];
+    if (rows.length) sheets.push({ name: ws.name, rows });
+  });
+  if (!sheets.length) return bad(res, 'The workbook has no data');
+  const token = crypto.randomBytes(12).toString('hex');
+  let fname = ''; try { fname = decodeURIComponent(req.get('X-Filename') || ''); } catch (e) { fname = req.get('X-Filename') || ''; }
+  fname = str(fname.replace(/\.xlsx?$/i, ''), 200);
+  WS_PARSED.set(token, { at: Date.now(), file: fname, sheets });
+  for (const [k, v] of WS_PARSED) if (Date.now() - v.at > 3600e3) WS_PARSED.delete(k);
+  res.json({ token, file: fname, sheets: sheets.map(sh => { const h = wsGuessHeader(sh.rows); return { name: sh.name, nrows: sh.rows.length, headerRow: h, preview: sh.rows.slice(0, Math.min(sh.rows.length, h + 8)) }; }) });
+}));
+app.post('/api/worksheets', auth, wrap(async (req, res) => {
+  if (!isSuper(req.user)) return bad(res, 'Only the super-admin (ADMIN) can upload working sheets', 403);
+  const b = req.body || {}; const P = WS_PARSED.get(String(b.token || ''));
+  if (!P) return bad(res, 'The upload has expired – please choose the file again');
+  const sh = P.sheets.find(x => x.name === b.sheet) || P.sheets[0];
+  const hr = Math.max(0, Math.min(sh.rows.length - 1, parseInt(b.headerRow, 10) || 0));
+  let head = (sh.rows[hr] || []).map((x, i) => str(x, 120) || `Column ${i + 1}`);
+  let width = head.length; while (width > 0 && /^Column \d+$/.test(head[width - 1]) && !sh.rows.slice(hr + 1).some(r => wsFilled(r[width - 1]))) width--;
+  head = head.slice(0, width);
+  const extra = (Array.isArray(b.addCols) ? b.addCols : []).map(x => str(x, 120)).filter(Boolean).slice(0, 20);
+  const cols = [...head.map((n, i) => ({ n, e: (b.editable || []).map(Number).includes(i) })), ...extra.map(n => ({ n, e: true, added: true }))];
+  if (!cols.some(c => c.e)) return bad(res, 'Tick at least one column the team must fill (or add a new column)');
+  const ci = Number.isInteger(+b.countryCol) && +b.countryCol >= 0 ? +b.countryCol : -1, ri = Number.isInteger(+b.regionCol) && +b.regionCol >= 0 ? +b.regionCol : -1;
+  if (ci < 0 && ri < 0) return bad(res, 'Choose the Country (or Region) column so each region sees its own rows');
+  const st = await getSettings(); const regs = {}; st.regions.forEach(r => { regs[wnorm(r)] = r; });
+  const ctys = {}; Object.entries(st.countries).forEach(([c, r]) => { ctys[wnorm(c)] = [c, r]; });
+  const out = []; let seq = 0; const unm = new Set();
+  for (const r of sh.rows.slice(hr + 1)) {
+    const vals = head.map((_, i) => (r[i] === undefined ? '' : r[i]));
+    if (!vals.some(wsFilled)) continue;
+    const cv = ci >= 0 ? str(vals[ci], 80) : ''; const rv = ri >= 0 ? str(vals[ri], 80) : '';
+    let region = (rv && regs[wnorm(rv)]) || (cv && ctys[wnorm(cv)] && ctys[wnorm(cv)][1]) || '';
+    if (!region) { region = 'Unmapped'; unm.add(cv || rv || '(blank)'); }
+    out.push({ s: seq++, r: region, c: cv || '', d: [...vals, ...extra.map(() => '')] });
+  }
+  if (!out.length) return bad(res, 'No data rows found under the header row');
+  if (out.length > 6000) return bad(res, 'Too many rows (max 6,000 per working sheet)');
+  const meta = { cols, countryCol: ci, regionCol: ri, file: P.file, sheet: sh.name, instructions: str(b.instructions, 3000), due: isDate(b.due) ? b.due : '', unmapped: [...unm].slice(0, 50) };
+  const w = await q('INSERT INTO worksheets(title,meta,created_by) VALUES($1,$2,$3) RETURNING id', [str(b.title, 160) || P.file || 'Working sheet', JSON.stringify(meta), req.user.login_id]);
+  const id = w.rows[0].id;
+  for (let i = 0; i < out.length; i += 1000) {
+    await q(`INSERT INTO ws_rows(ws_id,seq,region,country,data) SELECT $1,(e->>'s')::int,e->>'r',e->>'c',e->'d' FROM jsonb_array_elements($2::jsonb) e`, [id, JSON.stringify(out.slice(i, i + 1000))]);
+  }
+  WS_PARSED.delete(String(b.token));
+  res.json({ ok: true, id: String(id), rows: out.length, unmapped: meta.unmapped });
+}));
+const wsOut = w => ({ id: String(w.id), title: w.title, status: w.status, createdBy: w.created_by, createdAt: w.created_at, updatedAt: w.updated_at, ...parse(w.meta) });
+async function wsLoad(req, res) {
+  const w = (await q('SELECT * FROM worksheets WHERE id=$1', [parseInt(req.params.id, 10) || 0])).rows[0];
+  if (!w) { bad(res, 'Working sheet not found', 404); return null; }
+  return w;
+}
+// rows visible to this user: admins all; region users only their region
+async function wsRows(u, id, extra) {
+  const regs = await regionsFor(u);
+  const sql = isAdmin(u) ? 'SELECT * FROM ws_rows WHERE ws_id=$1 ORDER BY seq' : 'SELECT * FROM ws_rows WHERE ws_id=$1 AND region = ANY($2) ORDER BY seq';
+  return (await q(sql, isAdmin(u) ? [id] : [id, regs])).rows;
+}
+const wsDone = (meta, d) => meta.cols.every((c, i) => !c.e || wsFilled(d[i]));
+app.get('/api/worksheets', auth, wrap(async (req, res) => {
+  const regs = await regionsFor(req.user); const admin = isAdmin(req.user);
+  const ws = (await q('SELECT * FROM worksheets ORDER BY id DESC')).rows;
+  const out = [];
+  for (const w of ws) {
+    const meta = parse(w.meta);
+    const rows = (await q(admin ? 'SELECT region, data FROM ws_rows WHERE ws_id=$1' : 'SELECT region, data FROM ws_rows WHERE ws_id=$1 AND region = ANY($2)', admin ? [w.id] : [w.id, regs])).rows;
+    if (!admin && !rows.length) continue;
+    const by = {};
+    for (const r of rows) { const k = r.region; by[k] = by[k] || { region: k, rows: 0, done: 0 }; by[k].rows++; if (wsDone(meta, parse(r.data))) by[k].done++; }
+    const prog = Object.values(by).sort((a, b) => a.region.localeCompare(b.region));
+    out.push({ ...wsOut(w), cols: undefined, unmapped: admin ? meta.unmapped : undefined, ncols: meta.cols.length, nedit: meta.cols.filter(c => c.e).length, rows: rows.length, done: prog.reduce((a, x) => a + x.done, 0), progress: prog });
+  }
+  res.json(out);
+}));
+app.get('/api/worksheets/:id', auth, wrap(async (req, res) => {
+  const w = await wsLoad(req, res); if (!w) return;
+  const rows = await wsRows(req.user, w.id);
+  if (!isAdmin(req.user) && !rows.length) return bad(res, 'Working sheet not found', 404);
+  res.json({ ...wsOut(w), rows: rows.map(r => ({ id: String(r.id), region: r.region, country: r.country, d: parse(r.data), by: r.updated_by, at: r.updated_at })) });
+}));
+app.put('/api/worksheets/:id/rows', auth, wrap(async (req, res) => {
+  const w = await wsLoad(req, res); if (!w) return;
+  const meta = parse(w.meta);
+  if (w.status !== 'open' && !isAdmin(req.user)) return bad(res, 'This working sheet is closed', 403);
+  const regs = await regionsFor(req.user); const admin = isAdmin(req.user);
+  const items = (Array.isArray(req.body.items) ? req.body.items : []).slice(0, 2000); let n = 0;
+  for (const it of items) {
+    const r = (await q('SELECT * FROM ws_rows WHERE id=$1 AND ws_id=$2', [parseInt(it.id, 10) || 0, w.id])).rows[0];
+    if (!r || (!admin && !regs.includes(r.region))) continue;
+    const d = parse(r.data); let ch = false;
+    for (const [k, v] of Object.entries(it.v || {})) { const i = parseInt(k, 10); if (!(meta.cols[i] && meta.cols[i].e)) continue; const nv = str(v, 2000); if (d[i] !== nv) { d[i] = nv; ch = true; } }
+    if (ch) { await q('UPDATE ws_rows SET data=$1, updated_by=$2, updated_at=NOW() WHERE id=$3', [JSON.stringify(d), req.user.login_id, r.id]); n++; }
+  }
+  if (n) await q('UPDATE worksheets SET updated_at=NOW() WHERE id=$1', [w.id]);
+  res.json({ ok: true, saved: n });
+}));
+app.put('/api/worksheets/:id', auth, wrap(async (req, res) => {
+  if (!isSuper(req.user)) return bad(res, 'Only the super-admin (ADMIN) can change a working sheet', 403);
+  const w = await wsLoad(req, res); if (!w) return;
+  const b = req.body || {}; const meta = parse(w.meta);
+  if (b.instructions !== undefined) meta.instructions = str(b.instructions, 3000);
+  if (b.due !== undefined) meta.due = isDate(b.due) ? b.due : '';
+  const status = b.status === 'closed' ? 'closed' : b.status === 'open' ? 'open' : w.status;
+  await q('UPDATE worksheets SET title=$1, meta=$2, status=$3, updated_at=NOW() WHERE id=$4', [str(b.title, 160) || w.title, JSON.stringify(meta), status, w.id]);
+  res.json({ ok: true });
+}));
+app.delete('/api/worksheets/:id', auth, wrap(async (req, res) => {
+  if (!isSuper(req.user)) return bad(res, 'Only the super-admin (ADMIN) can delete a working sheet', 403);
+  const w = await wsLoad(req, res); if (!w) return;
+  await q('DELETE FROM worksheets WHERE id=$1', [w.id]); res.json({ ok: true });
+}));
+app.get('/api/worksheets/:id/export.xlsx', auth, wrap(async (req, res) => {
+  const w = await wsLoad(req, res); if (!w) return;
+  const meta = parse(w.meta); let rows = await wsRows(req.user, w.id);
+  const reg = str(req.query.region, 80), cty = str(req.query.country, 80);
+  if (reg && reg !== 'ALL') rows = rows.filter(r => r.region === reg);
+  if (cty && cty !== 'ALL') rows = rows.filter(r => wnorm(r.country) === wnorm(cty));
+  if (!isAdmin(req.user) && !rows.length) return bad(res, 'Working sheet not found', 404);
+  const ExcelJS = require('exceljs'); const wb = new ExcelJS.Workbook(); wb.creator = 'Aculife-IB Portal';
+  const ws = wb.addWorksheet((meta.sheet || 'Sheet1').slice(0, 31).replace(/[\\\/\?\*\[\]:]/g, '-'), { views: [{ state: 'frozen', ySplit: 1 }] });
+  const head = [...meta.cols.map(c => c.n), 'Region (portal)', 'Last updated by', 'Last updated on', 'Complete?'];
+  const hr = ws.addRow(head);
+  hr.eachCell((c, i) => { const col = meta.cols[i - 1]; c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; c.alignment = { wrapText: true, vertical: 'middle' };
+    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: col && col.e ? 'FF0F8B8D' : 'FF0B2A4A' } }; });
+  hr.height = 30;
+  for (const r of rows) {
+    const d = parse(r.data);
+    const vals = meta.cols.map((c, i) => { const v = d[i]; if (typeof v === 'number') return v; if (typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v) && v.length < 16) return +v; if (isDate(v)) return new Date(v + 'T00:00:00Z'); return v; });
+    const row = ws.addRow([...vals, r.region, r.updated_by || '', r.updated_at ? new Date(r.updated_at) : '', wsDone(meta, d) ? 'Yes' : 'No']);
+    meta.cols.forEach((c, i) => { const cell = row.getCell(i + 1); if (cell.value instanceof Date) cell.numFmt = 'dd-mmm-yyyy'; if (c.e) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEAF6F4' } }; });
+    const uc = row.getCell(meta.cols.length + 3); if (uc.value instanceof Date) uc.numFmt = 'dd-mmm-yyyy hh:mm';
+  }
+  head.forEach((h, i) => { ws.getColumn(i + 1).width = Math.min(40, Math.max(10, String(h).length + 2)); });
+  ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: head.length } };
+  // progress sheet
+  const s = wb.addWorksheet('Progress'); s.addRow([w.title]).font = { bold: true, size: 13 };
+  if (meta.due) s.addRow(['Due date', meta.due]); s.addRow([]);
+  const ph = s.addRow(['Region', 'Rows', 'Complete', 'Pending', '% complete']); ph.eachCell(c => { c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0B2A4A' } }; });
+  const by = {}; for (const r of rows) { by[r.region] = by[r.region] || [0, 0]; by[r.region][0]++; if (wsDone(meta, parse(r.data))) by[r.region][1]++; }
+  for (const [k, [n, d]] of Object.entries(by).sort()) { const x = s.addRow([k, n, d, n - d, n ? d / n : 0]); x.getCell(5).numFmt = '0%'; }
+  s.getColumn(1).width = 24;
+  const name = `Aculife-IB_${w.title.replace(/[^A-Za-z0-9]+/g, '_').slice(0, 50)}_${(reg && reg !== 'ALL' ? reg : isAdmin(req.user) ? 'All' : (await regionsFor(req.user))[0]).replace(/\s+/g, '_')}_${istDate()}.xlsx`;
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader('Content-Disposition', `attachment; filename="${name}"`);
   await wb.xlsx.write(res); res.end();
