@@ -1151,6 +1151,18 @@ function fwEmail(rows,m){
 let WSV={who:null,list:null,open:null,sheet:null,f:{region:'ALL',country:'ALL',show:'all',q:''},dirty:{},lim:200,loading:false};
 const wsDateCol=n=>/\bdate\b|\btcd\b|\bdeadline\b/i.test(n);
 const wsFilledV=v=>v!==''&&v!==null&&v!==undefined;
+// live same-row formulas (from the uploaded Excel), evaluated in the browser
+const WSF=new Map();
+function wsCompileC(t){if(WSF.has(t))return WSF.get(t);let fn=null;try{const strs=[];let e=t.replace(/"([^"]*)"/g,(m,x)=>{strs.push(x);return `\u0001${strs.length-1}\u0001`;});
+ e=e.replace(/\[\[(\d+)\]\]/g,'__v($1)').replace(/<>/g,'!=').replace(/([^<>!=])=(?!=)/g,'$1==').replace(/\^/g,'**').replace(/&/g,'+').replace(/\b(IFERROR|IF|AND|OR|ROUND|ABS|SUM|MIN|MAX|NOT)\s*\(/gi,(m,n)=>`__${n.toUpperCase()}(`);
+ const chk=e.replace(/__v\(\d+\)/g,'').replace(/__(IFERROR|IF|AND|OR|ROUND|ABS|SUM|MIN|MAX|NOT)\(/g,'(').replace(/\u0001\d+\u0001/g,'');if(/[^0-9.+\-*\/()<>=!, ]/.test(chk))throw 0;
+ e=e.replace(/\u0001(\d+)\u0001/g,(m,i)=>JSON.stringify(strs[+i]));fn=new Function('__v','__IF','__IFERROR','__AND','__OR','__ROUND','__ABS','__SUM','__MIN','__MAX','__NOT',`return (${e});`);}catch(err){fn=null;}WSF.set(t,fn);return fn;}
+function wsEvalC(t,d){const fn=wsCompileC(t);if(!fn)return '';const v=i=>{const x=d[i];if(x===''||x===null||x===undefined)return 0;if(typeof x==='number')return x;const n=Number(x);return isNaN(n)?x:n;};const num=a=>[].concat(...a).map(Number).filter(x=>!isNaN(x));
+ try{const r=fn(v,(c,a,b)=>c?a:(b===undefined?false:b),(a,b)=>(typeof a==='number'&&!isFinite(a)?b:a),(...a)=>a.every(Boolean),(...a)=>a.some(Boolean),(x,n)=>Math.round(x*10**(n||0))/10**(n||0),Math.abs,(...a)=>num(a).reduce((p,q)=>p+q,0),(...a)=>Math.min(...num(a)),(...a)=>Math.max(...num(a)),x=>!x);
+  if(typeof r==='number')return isFinite(r)?r:'';return r===true?'TRUE':r===false?'FALSE':r;}catch(e){return '';}}
+// full row with calculated columns filled in (formulas may use other calculated columns)
+function wsRowC(cols,d){const x=d.slice();for(let p=0;p<3;p++)cols.forEach((c,i)=>{if(c.f)x[i]=wsEvalC(c.f,x);});return x;}
+const wsShow=(c,x)=>{if(typeof x!=='number'||x==='')return String(x===undefined||x===null?'':x);if(/%|\bACH\b|growth/i.test(c.n)&&c.f)return (x*100).toFixed(1)+'%';return Number.isInteger(x)?String(x):x.toFixed(2);};
 async function wsLoadList(){WSV.loading=true;try{WSV.list=await api('GET','/api/worksheets');}catch(e){toast(e.message,true);WSV.list=WSV.list||[];}WSV.loading=false;}
 function wsView(v,m){
  if(WSV.who!==m.id)WSV={who:m.id,list:null,open:null,sheet:null,f:{region:'ALL',country:'ALL',show:'all',q:''},dirty:{},lim:200,loading:false};
@@ -1168,6 +1180,7 @@ function wsView(v,m){
     <div class="muted small" style="margin-top:3px">${w.due?`Due <b>${fmtD(w.due)}</b> · `:''}${w.rows} row${w.rows===1?'':'s'} · ${w.nedit} column${w.nedit===1?'':'s'} to fill · sent by ${esc(w.createdBy||'')} on ${fmtD(String(w.createdAt).slice(0,10))}</div>
     ${w.instructions?`<div class="small" style="margin-top:6px;white-space:pre-wrap">${esc(w.instructions)}</div>`:''}
     <div style="margin-top:8px;max-width:420px">${bar(w.done,w.rows)}</div>
+    ${m.manage&&w.unmapped&&w.unmapped.length?`<div class="small" style="margin-top:8px;padding:8px 10px;border-radius:8px;background:#fdecea;color:#922b21">⚠ ${w.unmapped.length} countr${w.unmapped.length===1?'y':'ies'} not recognised – these rows have <b>not</b> gone to any region yet: ${esc(w.unmapped.slice(0,8).join(', '))}${w.unmapped.length>8?' …':''} <button class="btn sm p" data-wsm="${w.id}" style="margin-left:6px">Assign regions</button></div>`:''}
     ${admin&&w.progress.length>1?`<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">${w.progress.map(p=>`<span class="chip" style="font-size:11.5px;${p.done===p.rows?'background:#e8f6ef;color:#1e8449':p.region==='Unmapped'?'background:#fdecea;color:#a93226':''}">${esc(p.region)} ${p.done}/${p.rows}</span>`).join('')}</div>`:''}
    </div>
    <div class="row" style="gap:6px;flex-wrap:wrap">
@@ -1179,6 +1192,15 @@ function wsView(v,m){
  const up=$('#wsUp');if(up)up.onclick=()=>wsUpload(v,m);
  v.querySelectorAll('[data-wso]').forEach(b=>b.onclick=async()=>{WSV.open=b.dataset.wso;WSV.sheet=null;WSV.dirty={};WSV.lim=200;WSV.f={region:'ALL',country:'ALL',show:'all',q:''};wsView(v,m);});
  v.querySelectorAll('[data-wsx]').forEach(b=>b.onclick=()=>wsDownload(b.dataset.wsx));
+ v.querySelectorAll('[data-wsm]').forEach(b=>b.onclick=()=>{const x=w(b.dataset.wsm);const regs=S.settings.regions||[];
+  const {el,close}=modal(`<h2 style="margin-top:0">Assign regions</h2><p class="muted small" style="margin-top:-4px">These country names in the sheet did not match the portal's country list. Pick the region for each – its rows then go to that region's team.</p>
+   <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px;max-height:50vh;overflow:auto">${x.unmapped.map((c,i)=>`<div style="align-self:center"><b>${esc(c)}</b></div><select data-um="${i}"><option value="">— leave unassigned —</option>${regs.map(r=>`<option>${esc(r)}</option>`).join('')}</select>`).join('')}</div>
+   <p class="muted small">Tip: to make this permanent for future uploads, add the country spelling under <b>Regions & Countries</b>.</p>
+   <div class="row" style="margin-top:12px"><span class="sp"></span><button class="btn" id="umCx">Cancel</button><button class="btn p" id="umOk">Assign</button></div>`,true);
+  el.querySelector('#umCx').onclick=close;
+  el.querySelector('#umOk').onclick=async()=>{const map={};el.querySelectorAll('[data-um]').forEach(s_=>{if(s_.value)map[x.unmapped[+s_.dataset.um]]=s_.value;});
+   if(!Object.keys(map).length){toast('Pick a region for at least one country',true);return;}
+   try{const j=await api('PUT',`/api/worksheets/${x.id}/map`,{map});toast(`${j.moved} row${j.moved===1?'':'s'} sent to the team`);await wsLoadList();close();}catch(e){toast(e.message,true);}};});
  v.querySelectorAll('[data-wss]').forEach(b=>b.onclick=async()=>{try{await api('PUT','/api/worksheets/'+b.dataset.wss,{status:b.dataset.st});toast(b.dataset.st==='closed'?'Sheet closed – the team can no longer edit it':'Sheet reopened');await wsLoadList();wsView(v,m);}catch(e){toast(e.message,true);}});
  v.querySelectorAll('[data-wsd]').forEach(b=>b.onclick=async()=>{const x=w(b.dataset.wsd);if(!confirm(`Delete “${x.title}” and everything the team filled in it? This cannot be undone.`))return;try{await api('DELETE','/api/worksheets/'+x.id);toast('Deleted');await wsLoadList();wsView(v,m);}catch(e){toast(e.message,true);}});
  v.querySelectorAll('[data-wse]').forEach(b=>b.onclick=()=>{const x=w(b.dataset.wse);const {el,close}=modal(`<h2 style="margin-top:0">Edit working sheet</h2>
@@ -1204,7 +1226,7 @@ function wsUpload(v,m){
   const data=sh.preview.slice(hr+1);
   const guess=re=>head.findIndex(h=>re.test(h));
   const ci=guess(/country/i),ri=guess(/region/i);
-  const blank=i=>!data.some(r=>wsFilledV(r[i]));
+  const blank=i=>(sh.filled&&hr===sh.headerRow)?!sh.filled[i]:!data.some(r=>wsFilledV(r[i]));
   g('wCols').innerHTML=`<div class="grid" style="grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px">
    <label class="f">Country column<select id="wCc"><option value="-1">(none)</option>${head.map((h,i)=>`<option value="${i}" ${i===ci?'selected':''}>${esc(h)}</option>`).join('')}</select></label>
    <label class="f">Region column (optional)<select id="wRc"><option value="-1">(none – use country)</option>${head.map((h,i)=>`<option value="${i}" ${i===ri?'selected':''}>${esc(h)}</option>`).join('')}</select></label></div>
@@ -1229,7 +1251,7 @@ function wsUpload(v,m){
   if(!editable.length&&!addCols.length){toast('Tick at least one column for the team to fill',true);return;}
   g('wGo').disabled=true;
   try{const j=await api('POST','/api/worksheets',{token:P.token,sheet:g('wSheet').value,headerRow:(+g('wHr').value||1)-1,title:g('wTitle').value,countryCol:+g('wCc').value,regionCol:+g('wRc').value,editable,addCols,due:g('wDue').value,instructions:g('wIns').value});
-   toast(`Sent to the team – ${j.rows} rows`+(j.unmapped&&j.unmapped.length?` (${j.unmapped.length} countries not recognised: shown as "Unmapped", visible to admins only)`:''));await wsLoadList();close();}catch(e){toast(e.message,true);g('wGo').disabled=false;}};
+   toast(`Sent to the team – ${j.rows} rows`+(j.unmapped&&j.unmapped.length?`. ${j.unmapped.length} countr${j.unmapped.length===1?'y was':'ies were'} not recognised – use “Assign regions” on the sheet to send those rows`:''),!!(j.unmapped&&j.unmapped.length));await wsLoadList();close();}catch(e){toast(e.message,true);g('wGo').disabled=false;}};
 }
 function wsSheetView(v,m){
  const admin=m.role==='Admin';
@@ -1260,10 +1282,11 @@ function wsSheetView(v,m){
   <button class="btn sm" id="wsX">⬇ Excel</button>
   ${canEdit?`<button class="btn p sm" id="wsSave" ${nd?'':'disabled'}>💾 Save changes${nd?` (${nd})`:''}</button>`:''}
  </div></div>
- <div class="tbl" style="max-height:64vh"><table class="ws"><thead><tr><th>#</th>${regions.length>1?'<th>Region</th>':''}${cols.map(c=>`<th style="${c.e?'background:var(--teal);color:#fff':''};white-space:nowrap" title="${c.e?'To be filled':''}">${esc(c.n)}${c.e?' ✎':''}</th>`).join('')}<th>Updated</th></tr></thead><tbody>
+ <div class="tbl" style="max-height:64vh"><table class="ws"><thead><tr><th>#</th>${regions.length>1?'<th>Region</th>':''}${cols.map(c=>`<th style="${c.e?'background:var(--teal);color:#fff':c.f?'background:#ebe6f5':''};white-space:nowrap" title="${c.e?'To be filled':c.f?'Calculated automatically':''}">${esc(c.n)}${c.e?' ✎':c.f?' ƒ':''}</th>`).join('')}<th>Updated</th></tr></thead><tbody>
  ${rows.slice(0,WSV.lim).map((r,ix)=>`<tr>${`<td class="small muted">${ix+1}</td>`}${regions.length>1?`<td class="small">${esc(r.region)}</td>`:''}${cols.map((c,i)=>{const x=val(r,i);const dirty=(r.id+':'+i) in WSV.dirty;
    if(c.e&&canEdit)return `<td style="padding:2px;background:${dirty?'#fff4d6':wsFilledV(x)?'#eef8f6':'#fff'}"><input data-wr="${r.id}" data-wi="${i}" ${wsDateCol(c.n)?'type="date"':''} value="${esc(x===undefined?'':String(x))}" style="width:100%;min-width:${wsDateCol(c.n)?130:150}px;border:1px solid ${wsFilledV(x)?'#cfe6e1':'#f0c36d'};border-radius:5px;padding:5px 6px;font:inherit;background:transparent"></td>`;
-   return `<td class="small" style="${c.e?'background:#eef8f6':''}">${esc(String(x===undefined?'':x))}</td>`;}).join('')}
+   if(c.f){const fx=wsRowC(cols,cols.map((_,j)=>val(r,j)))[i];return `<td class="small" data-wf="${r.id}:${i}" style="background:#f6f4fb;text-align:right" title="Calculated: =${esc(c.f.replace(/\[\[(\d+)\]\]/g,(m,k)=>'col '+(+k+1)))}">${esc(wsShow(c,fx))}</td>`;}
+   return `<td class="small" style="${c.e?'background:#eef8f6':''};${typeof x==='number'?'text-align:right':''}">${esc(wsShow(c,x))}</td>`;}).join('')}
   <td class="small muted" style="white-space:nowrap">${r.by?esc(r.by)+'<br>'+fmtD(String(r.at).slice(0,10)):''}</td></tr>`).join('')}
  ${!rows.length?`<tr><td colspan="${cols.length+3}" class="muted" style="text-align:center;padding:24px">No rows match.</td></tr>`:''}
  </tbody></table></div>
@@ -1278,6 +1301,7 @@ function wsSheetView(v,m){
  const more=$('#wsMore');if(more)more.onclick=()=>{WSV.lim+=200;rer();};
  v.querySelectorAll('[data-wr]').forEach(inp=>{inp.onchange=()=>{const r=W.rows.find(x=>x.id===inp.dataset.wr);const i=+inp.dataset.wi;const k=r.id+':'+i;
    if(String(inp.value)===String(r.d[i]===undefined?'':r.d[i]))delete WSV.dirty[k];else WSV.dirty[k]=inp.value;
+   const full=wsRowC(cols,cols.map((_,q)=>val(r,q)));v.querySelectorAll(`[data-wf^="${r.id}:"]`).forEach(td=>{const j=+td.dataset.wf.split(':')[1];td.textContent=wsShow(cols[j],full[j]);});
    const sb=$('#wsSave');const n=Object.keys(WSV.dirty).length;if(sb){sb.disabled=!n;sb.textContent='💾 Save changes'+(n?` (${n})`:'');}inp.parentElement.style.background=k in WSV.dirty?'#fff4d6':'';};});
  const sv=$('#wsSave');if(sv)sv.onclick=async()=>{const by={};for(const [k,x] of Object.entries(WSV.dirty)){const [id,i]=k.split(':');(by[id]=by[id]||{})[i]=x;}
   try{sv.disabled=true;const j=await api('PUT',`/api/worksheets/${W.id}/rows`,{items:Object.entries(by).map(([id,v_])=>({id,v:v_}))});

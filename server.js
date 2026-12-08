@@ -651,6 +651,57 @@ const wsCell = v => {
 const wnorm = s => String(s == null ? '' : s).toUpperCase().replace(/\s+/g, ' ').trim();
 function wsGuessHeader(rows) { for (let i = 0; i < Math.min(rows.length, 15); i++) { if ((rows[i] || []).filter(x => x !== '' && x !== null).length >= 2) return i; } return 0; }
 const wsFilled = v => v !== '' && v !== null && v !== undefined;
+// Same-row Excel formulas (e.g. =L2+O2, =IF(K2=0,"",L2/K2)) are kept as live column formulas.
+const WS_COLN = s => { let n = 0; for (const ch of s) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; };
+const WS_COLL = n => { let s = ''; n++; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };
+function wsTemplate(f, rowNo) {
+  let ok = true;
+  const t = String(f).replace(/^=/, '').replace(/(\$?)([A-Z]{1,3})(\$?)(\d+)(?![\d(])/g, (m, a, c, b, r) => { if (+r !== rowNo) ok = false; return `[[${WS_COLN(c)}]]`; });
+  if (!ok || /!|:/.test(t) || t.length > 400) return null;
+  return wsCompile(t) ? t : null;
+}
+const WS_FN_CACHE = new Map();
+function wsCompile(t) {
+  if (WS_FN_CACHE.has(t)) return WS_FN_CACHE.get(t);
+  let fn = null;
+  try {
+    const strs = []; let e = t.replace(/"([^"]*)"/g, (m, x) => { strs.push(x); return `\u0001${strs.length - 1}\u0001`; });
+    e = e.replace(/\[\[(\d+)\]\]/g, '__v($1)').replace(/<>/g, '!=').replace(/([^<>!=])=(?!=)/g, '$1==').replace(/\^/g, '**').replace(/&/g, '+')
+      .replace(/\b(IFERROR|IF|AND|OR|ROUND|ABS|SUM|MIN|MAX|NOT)\s*\(/gi, (m, n) => `__${n.toUpperCase()}(`);
+    const chk = e.replace(/__v\(\d+\)/g, '').replace(/__(IFERROR|IF|AND|OR|ROUND|ABS|SUM|MIN|MAX|NOT)\(/g, '(').replace(/\u0001\d+\u0001/g, '');
+    if (/[^0-9.+\-*\/()<>=!, ]/.test(chk)) throw new Error('unsupported');
+    e = e.replace(/\u0001(\d+)\u0001/g, (m, i) => JSON.stringify(strs[+i]));
+    fn = new Function('__v', '__IF', '__IFERROR', '__AND', '__OR', '__ROUND', '__ABS', '__SUM', '__MIN', '__MAX', '__NOT', `return (${e});`);
+  } catch (err) { fn = null; }
+  WS_FN_CACHE.set(t, fn); return fn;
+}
+function wsEval(t, d) {
+  const fn = wsCompile(t); if (!fn) return '';
+  const v = i => { const x = d[i]; if (x === '' || x === null || x === undefined) return 0; if (typeof x === 'number') return x; const n = Number(x); return isNaN(n) ? x : n; };
+  const num = a => [].concat(...a).map(Number).filter(x => !isNaN(x));
+  try {
+    const r = fn(v, (c, a, b) => (c ? a : b === undefined ? false : b), (a, b) => (typeof a === 'number' && !isFinite(a) ? b : a), (...a) => a.every(Boolean), (...a) => a.some(Boolean),
+      (x, n) => Math.round(x * 10 ** (n || 0)) / 10 ** (n || 0), Math.abs, (...a) => num(a).reduce((p, q) => p + q, 0), (...a) => Math.min(...num(a)), (...a) => Math.max(...num(a)), x => !x);
+    if (typeof r === 'number') return isFinite(r) ? Math.round(r * 1e6) / 1e6 : '';
+    return r === true ? 'TRUE' : r === false ? 'FALSE' : r;
+  } catch (e) { return ''; }
+}
+// tolerant name key: accents, case, punctuation, "&"/"and", "Republic"/"Rep." and "The" ignored
+const wsKey = s => String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/&/g, ' AND ')
+  .replace(/\bREPUBLICA?\b|\bREP\b\.?/g, 'REP').replace(/\bTHE\b/g, '').replace(/[^A-Z0-9]/g, '');
+function wsMapper(st) {
+  const regs = {}; st.regions.forEach(r => { regs[wsKey(r)] = r; });
+  const ctys = {}; Object.entries(st.countries).forEach(([c, r]) => { ctys[wsKey(c)] = r; });
+  const ck = Object.keys(ctys);
+  const ALIAS = { REPDOMINICANA: 'DOMINICANREP', DOMINICANA: 'DOMINICANREP', TRINIDADTOBAGO: 'TRINIDADANDTOBAGO', BRASIL: 'BRAZIL', COTEDIVOIRE: 'IVORYCOAST', IVORYCOAST: 'COTEDIVOIRE',
+    PAPUANEWGUINEA: 'PNG', DRC: 'DRCONGO', USA: 'UNITEDSTATES', UK: 'UNITEDKINGDOM', UAE: 'UNITEDARABEMIRATES', KSA: 'SAUDIARABIA' };
+  const country = v => { const k = wsKey(v); if (!k) return ''; if (ctys[k]) return ctys[k]; if (ALIAS[k] && ctys[ALIAS[k]]) return ctys[ALIAS[k]];
+    if (k.length >= 5) { const hits = ck.filter(x => x.length >= 5 && (x.startsWith(k) || k.startsWith(x))); const rs = [...new Set(hits.map(x => ctys[x]))]; if (rs.length === 1) return rs[0]; }
+    return ''; };
+  const RALIAS = { GLOBALINSTITUTION: 'GLOBALAID', GI: 'GLOBALAID', FWA: 'FRENCHWESTAFRICA', SEA: 'SOUTHEASTASIA' };
+  const region = v => { const k = wsKey(v); return regs[k] || (RALIAS[k] && regs[RALIAS[k]]) || ''; };
+  return { country, region };
+}
 app.post('/api/worksheets/parse', auth, express.raw({ type: () => true, limit: '30mb' }), wrap(async (req, res) => {
   if (!isSuper(req.user)) return bad(res, 'Only the super-admin (ADMIN) can upload working sheets', 403);
   if (!req.body || !req.body.length) return bad(res, 'No file received');
@@ -659,10 +710,12 @@ app.post('/api/worksheets/parse', auth, express.raw({ type: () => true, limit: '
   const sheets = [];
   wb.eachSheet(ws => {
     if (ws.state && ws.state !== 'visible') return;
-    const rows = []; const maxC = Math.min(ws.columnCount || 0, 80);
-    ws.eachRow({ includeEmpty: true }, (row, n) => { if (n > 6000) return; const a = []; for (let c = 1; c <= maxC; c++) a.push(wsCell(row.getCell(c).value)); rows[n - 1] = a; });
+    const rows = []; const fx = {}; const maxC = Math.min(ws.columnCount || 0, 80);
+    ws.eachRow({ includeEmpty: true }, (row, n) => { if (n > 20001) return; const a = [];
+      for (let c = 1; c <= maxC; c++) { const v = row.getCell(c).value; a.push(wsCell(v)); if (v && typeof v === 'object' && (v.formula || v.sharedFormula) && n <= 60) { fx[n - 1] = fx[n - 1] || {}; fx[n - 1][c - 1] = v.formula || null; } }
+      rows[n - 1] = a; });
     for (let i = 0; i < rows.length; i++) if (!rows[i]) rows[i] = [];
-    if (rows.length) sheets.push({ name: ws.name, rows });
+    if (rows.length) sheets.push({ name: ws.name, rows, fx });
   });
   if (!sheets.length) return bad(res, 'The workbook has no data');
   const token = crypto.randomBytes(12).toString('hex');
@@ -670,7 +723,8 @@ app.post('/api/worksheets/parse', auth, express.raw({ type: () => true, limit: '
   fname = str(fname.replace(/\.xlsx?$/i, ''), 200);
   WS_PARSED.set(token, { at: Date.now(), file: fname, sheets });
   for (const [k, v] of WS_PARSED) if (Date.now() - v.at > 3600e3) WS_PARSED.delete(k);
-  res.json({ token, file: fname, sheets: sheets.map(sh => { const h = wsGuessHeader(sh.rows); return { name: sh.name, nrows: sh.rows.length, headerRow: h, preview: sh.rows.slice(0, Math.min(sh.rows.length, h + 8)) }; }) });
+  res.json({ token, file: fname, sheets: sheets.map(sh => { const h = wsGuessHeader(sh.rows); const w = Math.max(0, ...sh.rows.slice(0, h + 1).map(r => r.length)); const filled = Array.from({ length: w }, (_, i) => sh.rows.slice(h + 1).filter(r => wsFilled(r[i])).length);
+    return { name: sh.name, nrows: sh.rows.length, headerRow: h, filled, preview: sh.rows.slice(0, Math.min(sh.rows.length, h + 8)) }; }) });
 }));
 app.post('/api/worksheets', auth, wrap(async (req, res) => {
   if (!isSuper(req.user)) return bad(res, 'Only the super-admin (ADMIN) can upload working sheets', 403);
@@ -683,22 +737,24 @@ app.post('/api/worksheets', auth, wrap(async (req, res) => {
   head = head.slice(0, width);
   const extra = (Array.isArray(b.addCols) ? b.addCols : []).map(x => str(x, 120)).filter(Boolean).slice(0, 20);
   const cols = [...head.map((n, i) => ({ n, e: (b.editable || []).map(Number).includes(i) })), ...extra.map(n => ({ n, e: true, added: true }))];
+  // live formulas: first data row below the header that has a formula in that column
+  head.forEach((_, i) => { if (cols[i].e) return; for (let k = hr + 1; k < Math.min(sh.rows.length, hr + 40); k++) { const f = sh.fx && sh.fx[k] && sh.fx[k][i]; if (f) { const t = wsTemplate(f, k + 1); if (t) cols[i].f = t; break; } } });
   if (!cols.some(c => c.e)) return bad(res, 'Tick at least one column the team must fill (or add a new column)');
   const ci = Number.isInteger(+b.countryCol) && +b.countryCol >= 0 ? +b.countryCol : -1, ri = Number.isInteger(+b.regionCol) && +b.regionCol >= 0 ? +b.regionCol : -1;
   if (ci < 0 && ri < 0) return bad(res, 'Choose the Country (or Region) column so each region sees its own rows');
-  const st = await getSettings(); const regs = {}; st.regions.forEach(r => { regs[wnorm(r)] = r; });
-  const ctys = {}; Object.entries(st.countries).forEach(([c, r]) => { ctys[wnorm(c)] = [c, r]; });
+  const MAP = wsMapper(await getSettings());
   const out = []; let seq = 0; const unm = new Set();
   for (const r of sh.rows.slice(hr + 1)) {
     const vals = head.map((_, i) => (r[i] === undefined ? '' : r[i]));
     if (!vals.some(wsFilled)) continue;
     const cv = ci >= 0 ? str(vals[ci], 80) : ''; const rv = ri >= 0 ? str(vals[ri], 80) : '';
-    let region = (rv && regs[wnorm(rv)]) || (cv && ctys[wnorm(cv)] && ctys[wnorm(cv)][1]) || '';
-    if (!region) { region = 'Unmapped'; unm.add(cv || rv || '(blank)'); }
+    if (!cv && vals.some(x => /^\s*(grand\s+)?total\b/i.test(String(x)))) continue; // skip total lines
+    let region = (rv && MAP.region(rv)) || (cv && MAP.country(cv)) || '';
+    if (!region) { region = 'Unmapped'; unm.add(cv || '(blank)'); }
     out.push({ s: seq++, r: region, c: cv || '', d: [...vals, ...extra.map(() => '')] });
   }
   if (!out.length) return bad(res, 'No data rows found under the header row');
-  if (out.length > 6000) return bad(res, 'Too many rows (max 6,000 per working sheet)');
+  if (out.length > 20000) return bad(res, 'Too many rows (max 20,000 per working sheet)');
   const meta = { cols, countryCol: ci, regionCol: ri, file: P.file, sheet: sh.name, instructions: str(b.instructions, 3000), due: isDate(b.due) ? b.due : '', unmapped: [...unm].slice(0, 50) };
   const w = await q('INSERT INTO worksheets(title,meta,created_by) VALUES($1,$2,$3) RETURNING id', [str(b.title, 160) || P.file || 'Working sheet', JSON.stringify(meta), req.user.login_id]);
   const id = w.rows[0].id;
@@ -768,6 +824,18 @@ app.put('/api/worksheets/:id', auth, wrap(async (req, res) => {
   await q('UPDATE worksheets SET title=$1, meta=$2, status=$3, updated_at=NOW() WHERE id=$4', [str(b.title, 160) || w.title, JSON.stringify(meta), status, w.id]);
   res.json({ ok: true });
 }));
+app.put('/api/worksheets/:id/map', auth, wrap(async (req, res) => {
+  if (!isSuper(req.user)) return bad(res, 'Only the super-admin (ADMIN) can assign regions', 403);
+  const w = await wsLoad(req, res); if (!w) return;
+  const st = await getSettings(); const meta = parse(w.meta); const map = req.body && req.body.map || {}; let n = 0;
+  for (const [val, reg] of Object.entries(map)) {
+    if (!st.regions.includes(reg)) continue;
+    const r = await q("UPDATE ws_rows SET region=$1 WHERE ws_id=$2 AND region='Unmapped' AND COALESCE(NULLIF(country,''),'(blank)')=$3", [reg, w.id, val]);
+    n += r.rowCount; meta.unmapped = (meta.unmapped || []).filter(x => x !== val);
+  }
+  await q('UPDATE worksheets SET meta=$1, updated_at=NOW() WHERE id=$2', [JSON.stringify(meta), w.id]);
+  res.json({ ok: true, moved: n });
+}));
 app.delete('/api/worksheets/:id', auth, wrap(async (req, res) => {
   if (!isSuper(req.user)) return bad(res, 'Only the super-admin (ADMIN) can delete a working sheet', 403);
   const w = await wsLoad(req, res); if (!w) return;
@@ -789,7 +857,9 @@ app.get('/api/worksheets/:id/export.xlsx', auth, wrap(async (req, res) => {
   hr.height = 30;
   for (const r of rows) {
     const d = parse(r.data);
-    const vals = meta.cols.map((c, i) => { const v = d[i]; if (typeof v === 'number') return v; if (typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v) && v.length < 16) return +v; if (isDate(v)) return new Date(v + 'T00:00:00Z'); return v; });
+    const xr = ws.rowCount + 1;
+    const full = d.slice(); for (let p = 0; p < 3; p++) meta.cols.forEach((c, i) => { if (c.f) full[i] = wsEval(c.f, full); });
+    const vals = meta.cols.map((c, i) => { if (c.f) { const res = full[i]; return { formula: c.f.replace(/\[\[(\d+)\]\]/g, (m, k) => WS_COLL(+k) + xr), result: res === '' ? undefined : res }; } const v = d[i]; if (typeof v === 'number') return v; if (typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v) && v.length < 16) return +v; if (isDate(v)) return new Date(v + 'T00:00:00Z'); return v; });
     const row = ws.addRow([...vals, r.region, r.updated_by || '', r.updated_at ? new Date(r.updated_at) : '', wsDone(meta, d) ? 'Yes' : 'No']);
     meta.cols.forEach((c, i) => { const cell = row.getCell(i + 1); if (cell.value instanceof Date) cell.numFmt = 'dd-mmm-yyyy'; if (c.e) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEAF6F4' } }; });
     const uc = row.getCell(meta.cols.length + 3); if (uc.value instanceof Date) uc.numFmt = 'dd-mmm-yyyy hh:mm';
