@@ -1,0 +1,1483 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aculife-IB Portal</title>
+<script src="/fieldwork-engine.js"></script>
+<script src="/worksheet-engine.js"></script>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#0b2a4a">
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Aculife-IB">
+<script>if('serviceWorker' in navigator&&location.protocol==='https:'||location.hostname==='localhost'){window.addEventListener('load',()=>{navigator.serviceWorker&&navigator.serviceWorker.register('/sw.js').catch(()=>{});});}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --navy:#0b2a4a; --navy2:#123a63; --teal:#0f8b8d; --teal-l:#e6f4f4;
+  --bg:#f4f6f9; --card:#fff; --line:#dfe4ea; --ink:#1b2430; --muted:#5f6b7a;
+  --vh:#c0392b; --h:#d68910; --m:#2e86c1; --ok:#1e8449; --warn:#b9770e; --bad:#a93226;
+  --r:10px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font-family:Inter,system-ui,sans-serif;background:var(--bg);color:var(--ink);font-size:14px}
+button,input,select,textarea{font:inherit;color:inherit}
+a{color:var(--teal)}
+.app{display:grid;grid-template-columns:232px 1fr;min-height:100vh}
+aside{background:var(--navy);color:#cfe0f1;display:flex;flex-direction:column;position:sticky;top:0;height:100vh}
+.brand{padding:20px 18px 16px;border-bottom:1px solid rgba(255,255,255,.08)}
+.brand .mark{display:flex;align-items:center;gap:10px}
+.logo{width:36px;height:36px;border-radius:9px;background:linear-gradient(135deg,#17a7a9,#0f6f8d);display:grid;place-items:center;color:#fff;font-weight:700;font-size:15px}
+.brand b{color:#fff;font-size:16px;display:block;letter-spacing:.2px}
+.brand small{font-size:11px;color:#8fb0cf}
+nav{padding:10px 8px;flex:1}
+nav a{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:8px;color:#cfe0f1;text-decoration:none;margin-bottom:2px;font-weight:500}
+nav a:hover{background:rgba(255,255,255,.06)}
+nav a.on{background:var(--teal);color:#fff}
+nav a .ic{width:18px;text-align:center;opacity:.9}
+nav .sep{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:#7393b3;padding:14px 12px 6px}
+.who{padding:14px 16px;border-top:1px solid rgba(255,255,255,.08);font-size:12px}
+.who b{color:#fff;display:block;font-size:13px}
+main{min-width:0}
+.top{display:flex;align-items:center;gap:12px;padding:14px 26px;background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+.top h1{font-size:18px;margin:0;flex:1}
+.content{padding:22px 26px 60px;max-width:1400px}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:99px;font-size:12px;font-weight:600;background:#eef2f6;color:var(--navy2);white-space:nowrap}
+.chip.teal{background:var(--teal-l);color:#0b6466}
+.pr{font-weight:700;font-size:11.5px;padding:2px 8px;border-radius:5px;color:#fff}
+.pr.VH{background:var(--vh)}.pr.H{background:var(--h)}.pr.M{background:var(--m)}
+.st{font-size:12px;font-weight:600;padding:3px 9px;border-radius:99px;white-space:nowrap}
+.st.Draft{background:#eef0f3;color:#555}
+.st.Submitted{background:#e8f1fb;color:#1f5f99}
+.st.L1,.st.L2{background:#fff4e0;color:#8a5a00}
+.st.Approved{background:#e8f6ee;color:#2f7d4f}
+.st.Final{background:#1e8449;color:#fff}
+.st.Rejected{background:#fbe9e7;color:var(--bad)}
+.st.Returned{background:#fdeee0;color:#9c4f00}
+.btn{border:1px solid var(--line);background:#fff;padding:8px 14px;border-radius:8px;cursor:pointer;font-weight:600;display:inline-flex;align-items:center;gap:6px}
+.btn:hover{border-color:#b9c3cf}
+.btn.p{background:var(--teal);border-color:var(--teal);color:#fff}
+.btn.p:hover{background:#0c7476}
+.btn.n{background:var(--navy);border-color:var(--navy);color:#fff}
+.btn.d{color:var(--bad);border-color:#efc4be}
+.btn.sm{padding:5px 10px;font-size:12.5px;white-space:nowrap}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:18px}
+.grid{display:grid;gap:16px}
+.g4{grid-template-columns:repeat(4,1fr)}.g3{grid-template-columns:repeat(3,1fr)}.g2{grid-template-columns:repeat(2,1fr)}
+.kpi .n{font-size:28px;font-weight:700;color:var(--navy)}
+.kpi .l{color:var(--muted);font-size:12.5px;margin-top:2px}
+.mod{cursor:pointer;transition:.15s;display:flex;flex-direction:column;gap:8px}
+.mod:hover{border-color:var(--teal);box-shadow:0 4px 14px rgba(15,139,141,.12)}
+.mod .ic{width:42px;height:42px;border-radius:10px;display:grid;place-items:center;font-size:20px;background:var(--teal-l)}
+.mod h3{margin:4px 0 0;font-size:15px}
+.mod p{margin:0;color:var(--muted);font-size:13px;line-height:1.45}
+.muted{color:var(--muted)}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.sp{flex:1}
+.bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+.bar input,.bar select{padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:#fff}
+.bar input[type=search]{min-width:240px}
+table{width:100%;border-collapse:collapse}
+.tbl{background:#fff;border:1px solid var(--line);border-radius:var(--r);overflow:auto}
+.tbl table th{background:#f0f3f7;text-align:left;font-size:12px;color:var(--muted);font-weight:600;padding:10px 12px;border-bottom:1px solid var(--line);white-space:nowrap;position:sticky;top:0}
+.tbl table td{padding:10px 12px;border-bottom:1px solid #eef1f4;vertical-align:top}
+.tbl tr.click{cursor:pointer}.tbl tr.click:hover td{background:#f8fafb}
+.ptbl td.pc{background:#fbfcfd;border-right:1px solid #eef1f4;vertical-align:top}
+.ptbl tr.task td{border-bottom:1px solid #eef1f4}
+.ptbl tr.done td:not(.pc){opacity:.55}
+td.od{color:var(--bad);font-weight:600}
+.stbl td.num,.stbl th.num{text-align:right;white-space:nowrap}
+.stbl td{padding:7px 10px!important;font-size:13px}
+.stbl th{padding:9px 10px!important;white-space:normal!important;min-width:70px;vertical-align:bottom}
+.stbl tr.tot td{font-weight:700;background:#eef2f6;position:sticky;top:38px;z-index:1}
+.stbl td.hl{background:#f3fafa}.stbl tr.tot td.hl{background:#dff0f0}
+.stbl td:first-child,.stbl th:first-child{position:sticky;left:0;background:#fff;z-index:2;min-width:150px}
+.stbl th:first-child{background:#f0f3f7;z-index:3}.stbl tr.tot td:first-child{background:#eef2f6}
+.ms{position:relative}
+.ms-pop{position:absolute;top:34px;left:0;z-index:40;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.15);padding:10px;width:300px}
+.ms-q{width:100%;padding:7px 9px;border:1px solid var(--line);border-radius:7px;margin-bottom:6px}
+.ms-list{max-height:280px;overflow:auto}
+.ms-list label{display:flex;gap:7px;align-items:flex-start;padding:4px 2px;font-size:12.5px;cursor:pointer;border-bottom:1px solid #f4f6f8}
+.mx{display:inline-block;min-width:20px;text-align:center;border-radius:4px;font-weight:700;font-size:11.5px;padding:1px 4px}
+.mx-R{background:#d5f5e3;color:#1e8449}.mx-M{background:#e8f1fb;color:#1f5f99}.mx-A{background:#fff4e0;color:#8a5a00}.mx-P{background:#eef0f3;color:#555}.mx-H{background:#fdeee0;color:#9c4f00}.mx-X{background:#fbe9e7;color:#a93226}.mx-o{color:#aaa}.mx-E{background:#f5b7b1;color:#922b21}.mx-U{background:#d6eaf8;color:#1a5276}
+.g4{grid-template-columns:repeat(4,1fr)}
+.clamp{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-line;line-height:1.45;max-width:420px}
+.small{font-size:12px}
+h2{font-size:15px;margin:0 0 12px}
+label.f{display:flex;flex-direction:column;gap:5px;font-size:12.5px;font-weight:600;color:#3d4957}
+label.f input,label.f select,label.f textarea{padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-weight:400;background:#fff;color:var(--ink)}
+label.f textarea{min-height:90px;resize:vertical;line-height:1.5}
+.rte-bar{display:flex;flex-wrap:wrap;gap:4px;padding:6px;border:1px solid var(--line);border-bottom:0;border-radius:8px 8px 0 0;background:#f6f8fa}
+.rte-bar button{border:1px solid transparent;background:none;padding:4px 8px;border-radius:6px;cursor:pointer;font-size:12.5px}
+.rte-bar button:hover{background:#fff;border-color:var(--line)}
+.rte{min-height:150px;max-height:460px;overflow:auto;border:1px solid var(--line);border-radius:0 0 8px 8px;padding:12px 14px;line-height:1.55;background:#fff;outline:none}
+.rte:focus{border-color:var(--teal);box-shadow:0 0 0 3px rgba(15,139,141,.12)}
+.rte:empty:before{content:attr(data-ph);color:#9aa5b1}
+.rte table,.rich table{border-collapse:collapse;margin:8px 0;font-size:12.5px;width:auto;max-width:100%}
+.rte td,.rte th,.rich td,.rich th{border:1px solid #9aa6b2;padding:4px 7px;min-width:40px;vertical-align:top}
+.rte th,.rich th{background:#eef2f6}
+.rte img,.rich img{max-width:100%;height:auto;display:block;margin:6px 0;border:1px solid #eef1f4}
+.rich{line-height:1.6;overflow:auto}
+.rich p{margin:0 0 6px}
+.fg{display:grid;gap:12px;grid-template-columns:repeat(4,1fr)}
+.fg .w2{grid-column:span 2}.fg .w4{grid-column:1/-1}
+.sec{margin-top:18px}
+.sec h4{margin:0 0 6px;font-size:13px;color:var(--navy2);text-transform:uppercase;letter-spacing:.04em}
+.goods input{width:100%;padding:6px 7px;border:1px solid var(--line);border-radius:6px;min-width:70px}
+.goods td{padding:5px 6px!important}
+.empty{text-align:center;padding:40px;color:var(--muted)}
+.modal-bg{position:fixed;inset:0;background:rgba(11,42,74,.45);display:flex;align-items:flex-start;justify-content:center;padding:40px 16px;z-index:50;overflow:auto}
+.modal{background:#fff;border-radius:12px;width:min(820px,100%);padding:22px;box-shadow:0 20px 60px rgba(0,0,0,.25)}
+.modal.wide{width:min(1180px,100%)}
+.modal h3{margin:0 0 16px;font-size:17px}
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--navy);color:#fff;padding:10px 18px;border-radius:8px;z-index:99;font-weight:500;box-shadow:0 6px 20px rgba(0,0,0,.2)}
+.toast.err{background:var(--bad)}
+.banner{padding:10px 14px;border-radius:8px;background:#fff8e6;border:1px solid #f3dc9d;color:#7a5a00;margin-bottom:14px;font-size:13px}
+/* Approval note document view */
+.doc{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:34px 40px;max-width:1000px;line-height:1.6}
+.doc .t{text-align:center;font-weight:700;text-decoration:underline;font-size:18px;margin-bottom:16px}
+.doc table.hd td{border:1px solid #9aa6b2;padding:7px 10px;font-size:13px}
+.doc table.hd td.k{font-weight:700;background:#f4f6f9;width:140px}
+.doc h5{font-size:14px;margin:18px 0 4px}
+.doc .body{white-space:pre-line}
+.doc table.gd{margin-top:8px;font-size:12px}
+.doc table.gd th,.doc table.gd td{border:1px solid #9aa6b2;padding:5px 6px}
+.doc table.gd th{background:#eef2f6}
+.sig{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:28px}
+.sig div{border-top:1px solid #9aa6b2;padding-top:8px;font-size:13px}
+.trail{margin-top:16px}
+.trail li{margin-bottom:6px}
+.access-row{display:grid;grid-template-columns:1.2fr 150px 2fr 2fr auto;gap:12px;align-items:start;padding:12px 0;border-bottom:1px solid #eef1f4}
+.cbs{display:flex;flex-wrap:wrap;gap:6px 12px}
+.cbs label{display:flex;gap:5px;align-items:center;font-size:12.5px}
+.hits{border:1px solid var(--line);border-radius:8px;margin-top:6px;max-height:220px;overflow:auto}
+.hits div{padding:8px 10px;cursor:pointer;border-bottom:1px solid #f0f2f5}
+.hits div:hover{background:#f6f9fa}
+.center{min-height:70vh;display:grid;place-items:center}
+.coming{text-align:center;max-width:560px;margin:30px auto}
+.coming .big{font-size:44px}
+@media (max-width:900px){
+ .app{grid-template-columns:1fr} aside{position:static;height:auto} nav{display:flex;flex-wrap:wrap} .who{display:none}
+ .g4,.g3{grid-template-columns:repeat(2,1fr)} .fg{grid-template-columns:1fr 1fr} .access-row{grid-template-columns:1fr}
+ .doc{padding:20px}
+}
+</style>
+</head>
+<body>
+<div id="root"><div class="center"><div class="muted">Loading Aculife-IB Portal…</div></div></div>
+<script>
+"use strict";
+const MODULES=[
+ {id:'approval-notes',name:'Approval Note',ic:'📝',desc:'Raise, review and approve approval notes (claims, settlements, appointments) with a 3-level sign-off.'},
+ {id:'priority-sheet',name:'Task Sheet',ic:'🎯',desc:'Country-wise task tracker for distributors and RA partners with TCD history and daily updates.'},
+ {id:'price-approval',name:'Price Approval',ic:'💲',desc:'Price approval requests and sign-off. Format to be configured.'},
+ {id:'sales-data',name:'Sales Data',ic:'📊',desc:'Combined International + Stericon sales analysis, region-wise – updated monthly.'},
+ {id:'prt-data',name:'PRT Data',ic:'🧾',desc:'Product Registration Tracker – registrations, renewals, expiries, MOH queries, region-wise.'},
+ {id:'field-work',name:'Field Work',ic:'🧭',desc:'Field visit & meeting log – who you met, discussion, action points and TCD, with Excel report.'},
+ {id:'working-sheets',name:'Working Sheets',ic:'📑',desc:'Excel sheets sent by Admin for the team to fill – each region sees and fills only its own countries.'}
+];
+const DEFAULT_SETTINGS={regions:[],countries:{},classes:{}};
+const NOTE_FLOW={Draft:'Draft',Submitted:'Pending admin approval',Approved:'Approved – awaiting CEO sign-off',Final:'Finally approved (CEO)',Rejected:'Rejected',Returned:'Returned for changes'};
+const NEXT={Submitted:'Approved'};
+const S={user:null,settings:DEFAULT_SETTINGS,notes:[],prio:[],loaded:{},region:'ALL',route:'home'};
+
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};
+const fmtD=d=>{if(!d)return '';const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(d);return m?`${m[3]}-${m[2]}-${m[1]}`:d;};
+const fmtT=t=>{try{return new Date(t).toLocaleString('en-IN',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})}catch(e){return t}};
+const num=v=>{const n=parseFloat(String(v??'').replace(/,/g,''));return isNaN(n)?0:n};
+const money=n=>n.toLocaleString('en-US',{maximumFractionDigits:2});
+function toast(msg,err){const t=document.createElement('div');t.className='toast'+(err?' err':'');t.textContent=msg;document.body.appendChild(t);setTimeout(()=>t.remove(),err?4200:2400);}
+
+/* ---------- access logic ---------- */
+function regionOf(country){return S.settings.countries?.[country]||'';}
+function clsOf(country){return S.settings.classes?.[country]||'';}
+function countryOptions(sel,writableOnly){
+ const vr=visibleRegions();const by={};
+ Object.entries(S.settings.countries||{}).forEach(([c,r])=>{if(vr.includes(r)&&(!writableOnly||canWrite(r))){(by[r]=by[r]||[]).push(c);}});
+ return Object.keys(by).sort().map(r=>`<optgroup label="${esc(r)}">${by[r].sort((a,b)=>a.localeCompare(b)).map(c=>`<option value="${esc(c)}" ${c===sel?'selected':''}>${esc(c)}${clsOf(c)?' ('+esc(clsOf(c))+')':''}</option>`).join('')}</optgroup>`).join('');
+}
+const ALLMODS=()=>MODULES.map(m=>m.id);
+function me(){
+ const u=S.user;if(!u)return null;
+ const admin=u.role==='admin'||u.role==='super';
+ if(u.role==='stericon')return {id:u.loginId,label:u.name||u.loginId,role:'Stericon',regions:u.regions||[],modules:['approval-notes','priority-sheet','sales-data'],manage:false,steri:true};
+ return {id:u.loginId,label:u.name||u.loginId,role:admin?'Admin':'Region',regions:u.regions||[],modules:ALLMODS(),manage:u.role==='super'};
+}
+const canSeeRegion=r=>{const m=me();return !!m&&m.regions.includes(r);};
+const canWrite=r=>canSeeRegion(r);
+const canApprove=r=>{const m=me();return !!m&&m.role==='Admin';};
+function visibleRegions(){const m=me();return m?m.regions:[];}
+function inScope(r){const vr=visibleRegions();if(!vr.includes(r))return false;return S.region==='ALL'||S.region===r;}
+const nm=id=>id||'—';
+const myId=()=>me()?.id||'';
+
+/* ---------- server API ---------- */
+// After a new version is deployed, an already-open tab would keep running the old page against the new server
+// (causing errors like "… is not a function"). Detect it and reload (or ask first if there are unsaved edits).
+let APP_VER=null,APP_VER_ASKED=false;
+function appVerCheck(v){if(!v)return;if(APP_VER===null){APP_VER=v;return;}if(v===APP_VER||APP_VER_ASKED)return;APP_VER_ASKED=true;
+ const unsaved=typeof WSV!=='undefined'&&WSV&&Object.keys(WSV.dirty||{}).length;
+ if(!unsaved){location.reload();return;}
+ const b=document.createElement('div');b.style.cssText='position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:9999;background:#0b2a4a;color:#fff;padding:10px 16px;border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.25);font-size:14px';
+ b.innerHTML='The portal has been updated. Save your changes, then <button class="btn sm" style="margin-left:6px">Reload now</button>';b.querySelector('button').onclick=()=>location.reload();document.body.appendChild(b);}
+async function api(method,url,body){
+ let r;
+ try{r=await fetch(url,{method,credentials:'same-origin',headers:{'Content-Type':'application/json','X-Requested-With':'aculife-ib'},body:body!==undefined?JSON.stringify(body):undefined});}
+ catch(e){throw new Error('Cannot reach the portal server. Check your internet connection.');}
+ let j=null;try{j=await r.json();}catch(e){}
+ appVerCheck(r.headers.get('X-App-Ver'));
+ if(r.status===401&&url!=='/api/login'){S.user=null;modalOpen=false;document.querySelectorAll('.modal-bg').forEach(x=>x.remove());render();}
+ if(!r.ok){const e=new Error((j&&j.error)||'Something went wrong. Please try again.');e.status=r.status;throw e;}
+ return j;
+}
+const wrapDoc=o=>({id:String(o.id),data:()=>o});
+async function loadAll(){
+ const [st,notes,prio]=await Promise.all([api('GET','/api/settings'),api('GET','/api/notes'),api('GET','/api/priority')]);
+ S.settings={...DEFAULT_SETTINGS,...st};S.notes=notes.map(wrapDoc);S.prio=prio.map(wrapDoc);S.loaded.all=true;
+}
+async function refresh(){try{await loadAll();render();}catch(e){}}
+async function safe(p,okMsg){
+ try{await p;if(okMsg)toast(okMsg);await refresh();return true;}
+ catch(e){toast(e.message||'Could not save right now. Please try again.',true);return false;}
+}
+setInterval(()=>{if(S.user&&!modalOpen&&document.visibilityState==='visible')refresh();},60000);
+document.addEventListener('visibilitychange',()=>{if(S.user&&!modalOpen&&document.visibilityState==='visible')refresh();});
+
+/* ---------- login ---------- */
+function loginView(){
+ return `<div class="center" style="min-height:100vh;background:linear-gradient(160deg,#0b2a4a,#0f6f8d)"><div class="card" style="max-width:400px;width:100%;padding:30px;box-shadow:0 20px 60px rgba(0,0,0,.25)">
+ <div class="row" style="margin-bottom:20px"><div class="logo">IB</div><div><b style="font-size:18px">Aculife-IB Portal</b><div class="muted small">International Business</div></div></div>
+ <form id="lf"><label class="f">Login ID<input id="lid" autocomplete="username" placeholder="e.g. IB-UPPERLATAM" style="text-transform:uppercase" autofocus></label>
+ <label class="f" style="margin-top:12px">Password<input id="lpw" type="password" autocomplete="current-password"></label>
+ <div id="lerr" class="small" style="color:var(--bad);min-height:20px;margin-top:8px"></div>
+ <button class="btn p" style="width:100%;justify-content:center" id="lbtn">Sign in</button></form>
+ <p class="muted small" style="margin-top:14px">Your Login ID and password are issued by the IB admin. Each region sees only its own data.</p>
+ </div></div>`;
+}
+function bindLogin(){
+ const f=$('#lf');if(!f)return;
+ f.onsubmit=async e=>{
+  e.preventDefault();const err=$('#lerr');
+  const id=$('#lid').value.trim().toUpperCase(),pw=$('#lpw').value;
+  if(!id||!pw){err.textContent='Enter your Login ID and password.';return;}
+  $('#lbtn').disabled=true;err.textContent='';
+  try{await api('POST','/api/login',{loginId:id,password:pw});S.user=await api('GET','/api/me');await loadAll();S.region='ALL';location.hash='home';render();}
+  catch(x){err.textContent=x.message;}
+  finally{const b=$('#lbtn');if(b)b.disabled=false;}
+ };
+}
+
+/* ---------- routing ---------- */
+const ROUTES=['home','approval-notes','priority-sheet','price-approval','sales-data','prt-data','field-work','working-sheets','login-ids','regions-setup'];
+function route(){const h=(location.hash||'').slice(1);S.route=ROUTES.includes(h)?h:'home';render();}
+window.addEventListener('hashchange',route);
+
+/* ---------- render ---------- */
+let modalOpen=false;
+function render(){
+ if(modalOpen)return; // don't redraw underneath an open form
+ const root=$('#root');
+ if(!S.booted){return;}
+ const m=me();
+ if(!m||!S.loaded.all){root.innerHTML=loginView();bindLogin();return;}
+ const allowed=r=>r==='home'||(m.modules.includes(r))||(r==='login-ids'&&m.manage)||(r==='regions-setup'&&m.manage);
+ if(!allowed(S.route))S.route='home';
+ const navMods=MODULES.filter(x=>m.modules.includes(x.id));
+ const title={home:'Dashboard','approval-notes':'Approval Notes','priority-sheet':'Task Sheet','price-approval':'Price Approval','sales-data':'Sales Data','prt-data':'PRT Data','field-work':'Field Work','working-sheets':'Working Sheets','login-ids':'Login IDs & Access','regions-setup':'Regions & Countries'}[S.route];
+ root.innerHTML=`<div class="app">
+ <aside>
+  <div class="brand"><div class="mark"><div class="logo">IB</div><div><b>Aculife-IB</b><small>International Business Portal</small></div></div></div>
+  <nav>
+   ${`<a href="#home" class="${S.route==='home'?'on':''}"><span class="ic">🏠</span>Dashboard ${(()=>{const c=S.notes.filter(d=>{const x=d.data();return (x.status==='Submitted'||(m.manage&&x.status==='Approved'))&&canSeeRegion(x.region);}).length;return c?`<span class="chip" style="margin-left:auto;background:#f39c12;color:#fff">${c}</span>`:''})()}</a>`}
+   <div class="sep">Programs</div>
+   ${navMods.map(x=>`<a href="#${x.id}" class="${S.route===x.id?'on':''}"><span class="ic">${x.ic}</span>${x.name}</a>`).join('')}
+   ${m.manage?`<div class="sep">Administration</div>
+   <a href="#login-ids" class="${S.route==='login-ids'?'on':''}"><span class="ic">🔐</span>Login IDs & Access</a>
+   <a href="#regions-setup" class="${S.route==='regions-setup'?'on':''}"><span class="ic">🌍</span>Regions & Countries</a>`:''}
+  </nav>
+  <div class="who"><b>${esc(m.label)}</b><span class="small">${esc(m.id)}</span><br>${m.steri?'Stericon viewer':m.manage?'Super-admin':m.role==='Admin'?'Admin':'Region'} · ${m.role==='Admin'||m.steri?'All regions':esc(m.regions[0]||'')}<div style="margin-top:8px"><button class="btn sm" id="chpw" style="background:transparent;color:#cfe0f1;border-color:rgba(255,255,255,.2)">Change password</button> <button class="btn sm" id="logout" style="background:transparent;color:#cfe0f1;border-color:rgba(255,255,255,.2)">Sign out</button></div></div>
+ </aside>
+ <main>
+  <div class="top"><h1>${title}</h1>
+   ${['login-ids','regions-setup'].includes(S.route)||m.regions.length<2?'':`<span class="muted small">Region</span>
+   <select id="regionSel" class="btn sm" style="font-weight:500">
+    ${m.regions.length>1?`<option value="ALL">All my regions</option>`:''}
+    ${m.regions.map(r=>`<option ${S.region===r?'selected':''}>${esc(r)}</option>`).join('')}
+   </select>`}
+   ${m.steri?`<span class="chip teal">Stericon – global</span>`:m.role==='Region'?`<span class="chip teal">${esc(m.regions[0])}</span>`:`<span class="chip teal">Admin</span>`}
+  </div>
+  <div class="content">
+   <div id="view"></div>
+  </div>
+ </main></div>`;
+ if(!m.regions.includes(S.region)&&S.region!=='ALL')S.region='ALL';
+ if(m.regions.length===1)S.region=m.regions[0];
+ const lo=$('#logout');if(lo)lo.onclick=async()=>{try{await api('POST','/api/logout');}catch(e){}S.user=null;S.loaded={};S.notes=[];S.prio=[];location.hash='home';render();};
+ const cpw=$('#chpw');if(cpw)cpw.onclick=changePassword;
+ const rs=$('#regionSel');if(rs){rs.value=S.region;rs.onchange=()=>{S.region=rs.value;render();};}
+ const v=$('#view');
+ ({home:homeView,'approval-notes':notesView,'priority-sheet':prioView,'price-approval':priceView,'sales-data':salesView,'prt-data':prtView,'field-work':fwView,'working-sheets':wsView,'login-ids':accessView,'regions-setup':regionsView}[S.route])(v,m);
+}
+
+/* ---------- home ---------- */
+function homeView(v,m){
+ const notes=S.notes.map(d=>({id:d.id,...d.data()})).filter(n=>inScope(n.region));
+ const admin=m.role==='Admin';
+ const pend=notes.filter(n=>n.status==='Submitted').sort((a,b)=>String(subAt(a)).localeCompare(String(subAt(b))));
+ const returned=admin?[]:notes.filter(n=>n.status==='Returned');
+ const finals=m.manage?notes.filter(n=>n.status==='Approved'):[];
+ const tot=pend.reduce((a,n)=>a+num(n.claimValue),0);
+ const rows=list=>`<div class="tbl"><table><thead><tr><th>Program</th><th>No.</th><th>Subject</th><th>Country</th><th>Region</th><th>Raised by</th><th>Submitted on</th><th style="text-align:right">Value (USD)</th><th></th></tr></thead><tbody>
+  ${list.map(n=>`<tr class="click" data-note="${esc(n.id)}"><td><span class="chip teal">📝 Approval Note</span></td><td><b>${esc(n.no)}</b></td><td>${esc(n.subject)}</td><td>${esc(n.territory)}</td><td>${esc(n.region)}</td><td>${esc(n.preparedBy||n.createdBy)}</td><td class="small">${subAt(n)?fmtT(subAt(n)):''}</td><td style="text-align:right">${n.claimValue?money(num(n.claimValue)):''}</td><td><button class="btn sm ${admin?'p':''}">${admin&&n.status==='Submitted'?'Review':'Open'}</button></td></tr>`).join('')}
+ </tbody></table></div>`;
+ v.innerHTML=`
+ <div class="card" style="display:flex;align-items:center;gap:18px;margin-bottom:16px">
+  <div style="font-size:34px;font-weight:700;color:var(--navy)">${pend.length}</div>
+  <div style="flex:1"><b style="font-size:15px">${admin?'Pending for my approval':'Awaiting admin approval'}</b><div class="muted small">${admin?'Requests raised by the regions':'Requests raised by your region'}${tot?` · USD ${money(tot)} in total`:''}</div></div>
+ </div>
+ ${pend.length?rows(pend):`<div class="card empty">✓ Nothing pending${admin?' for your approval':''}.</div>`}
+ ${finals.length?`<h2 style="margin-top:22px">Approved – print, get it signed, upload the scan & record final approval (${finals.length})</h2>${rows(finals)}`:''}
+ ${returned.length?`<h2 style="margin-top:22px">Returned to you for changes</h2>${rows(returned)}`:''}`;
+ v.querySelectorAll('[data-note]').forEach(e=>e.onclick=()=>openNote(e.dataset.note));
+}
+function subAt(n){const t=[...(n.trail||[])].reverse().find(x=>/^Submitted/.test(x.action||''));return t?t.at:n.updatedAt;}
+
+/* ---------- approval notes ---------- */
+let noteFilter={q:'',status:''};
+function notesView(v,m){
+ const list=S.notes.map(d=>({id:d.id,...d.data()})).filter(n=>inScope(n.region))
+  .filter(n=>!noteFilter.status||n.status===noteFilter.status)
+  .filter(n=>{const q=noteFilter.q.toLowerCase();return !q||[n.no,n.subject,n.territory,n.preparedBy].join(' ').toLowerCase().includes(q);})
+  .sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||'')));
+ const canNew=visibleRegions().some(r=>canWrite(r));
+ v.innerHTML=`<div class="bar">
+  <input type="search" id="nq" placeholder="Search number, subject, territory…" value="${esc(noteFilter.q)}">
+  <select id="ns"><option value="">All statuses</option>${Object.entries(NOTE_FLOW).map(([k,l])=>`<option value="${k}" ${noteFilter.status===k?'selected':''}>${l}</option>`).join('')}</select>
+  <span class="sp"></span>${canNew?`<button class="btn p" id="newNote">+ New approval note</button>`:''}
+ </div>
+ <div class="tbl"><table><thead><tr><th>No.</th><th>Subject</th><th>Country</th><th>Region</th><th>Prepared by</th><th>Date</th><th style="text-align:right">Value (USD)</th><th>Status</th></tr></thead><tbody>
+ ${list.map(n=>`<tr class="click" data-id="${esc(n.id)}"><td><b>${esc(n.no)}</b></td><td>${esc(n.subject)}</td><td>${esc(n.territory)}</td><td>${esc(n.region)}</td><td>${esc(n.preparedBy)}</td><td>${fmtD(n.date)}</td><td style="text-align:right">${n.claimValue?money(num(n.claimValue)):''}</td><td><span class="st ${esc(n.status)}">${esc(NOTE_FLOW[n.status]||n.status)}</span></td></tr>`).join('')||`<tr><td colspan="8" class="empty">No approval notes in this region yet.</td></tr>`}
+ </tbody></table></div>`;
+ const q=$('#nq');q.oninput=()=>{noteFilter.q=q.value;const p=q.selectionStart;notesView(v,m);const n=$('#nq');n.focus();n.setSelectionRange(p,p);};
+ $('#ns').onchange=e=>{noteFilter.status=e.target.value;notesView(v,m);};
+ const nb=$('#newNote');if(nb)nb.onclick=()=>editNote(null);
+ v.querySelectorAll('tr[data-id]').forEach(r=>r.onclick=()=>openNote(r.dataset.id));
+}
+function nextNoteNo(){
+ const y=new Date().getFullYear();let max=0;
+ S.notes.forEach(d=>{const mm=/(\d+)$/.exec(d.data().no||'');if(mm&&String(d.data().no).includes(String(y)))max=Math.max(max,+mm[1]);});
+ return `AN/IB/${y}/${String(max+1).padStart(3,'0')}`;
+}
+function modal(html,wide){
+ modalOpen=true;
+ const bg=document.createElement('div');bg.className='modal-bg';bg.innerHTML=`<div class="modal ${wide?'wide':''}">${html}</div>`;
+ document.body.appendChild(bg);
+ const close=()=>{bg.remove();modalOpen=false;render();};
+ bg.addEventListener('mousedown',e=>{if(e.target===bg)close();});
+ return {el:bg,close};
+}
+const SECTIONS=[['objective','Objective','What is this note for? The decision or approval being sought.'],['background','Background','Context, history, facts and figures. Paste tables from Excel, text from Word, or screenshots.'],['proposal','Proposal','What you propose, value involved, and the approval requested.']];
+const OK_TAGS=new Set('P BR B STRONG I EM U UL OL LI TABLE THEAD TBODY TFOOT TR TD TH H1 H2 H3 H4 DIV SPAN IMG A SUB SUP HR'.split(' '));
+const DROP_TAGS=new Set('SCRIPT STYLE META LINK TITLE XML IFRAME OBJECT EMBED SVG FORM INPUT BUTTON SELECT TEXTAREA NOSCRIPT TEMPLATE HEAD'.split(' '));
+function clean(html){
+ if(!html)return '';
+ const d=new DOMParser().parseFromString('<body>'+html+'</body>','text/html');
+ const walk=node=>{[...node.childNodes].forEach(c=>{
+  if(c.nodeType===3)return;
+  if(c.nodeType!==1){c.remove();return;}
+  const t=c.tagName.toUpperCase();
+  if(DROP_TAGS.has(t)){c.remove();return;}
+  walk(c);
+  const st=(c.getAttribute('style')||'').toLowerCase();
+  if(!OK_TAGS.has(t)){c.replaceWith(...c.childNodes);return;}
+  if(t==='SPAN'&&/font-weight:\s*(bold|[6-9]00)/.test(st)){const b=document.createElement('b');b.append(...c.childNodes);c.replaceWith(b);return;}
+  for(const a of [...c.attributes]){const n=a.name.toLowerCase();
+   const keep=((n==='colspan'||n==='rowspan')&&/^\d{1,2}$/.test(a.value))||(t==='IMG'&&n==='src'&&/^data:image\/(png|jpe?g|gif|webp);base64,[a-z0-9+\/=\s]+$/i.test(a.value))||(t==='A'&&n==='href'&&/^https?:\/\//i.test(a.value));
+   if(!keep)c.removeAttribute(a.name);}
+  if(t==='IMG'&&!c.getAttribute('src')){c.remove();return;}
+  if(t==='A'){c.setAttribute('target','_blank');c.setAttribute('rel','noopener noreferrer');}
+ });};
+ walk(d.body);
+ return d.body.innerHTML.replace(/(<br>\s*){3,}/g,'<br><br>').trim();
+}
+const isEmptyRich=h=>{if(!h)return true;const d=document.createElement('div');d.innerHTML=h;return !d.textContent.trim()&&!d.querySelector('img,table');};
+function imgToData(src){return new Promise((ok,no)=>{const go=url=>{const im=new Image();im.onload=()=>{const max=1100;const s=Math.min(1,max/Math.max(im.width,im.height));const c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.width*s));c.height=Math.max(1,Math.round(im.height*s));const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);ok({url:c.toDataURL('image/jpeg',0.72),w:c.width,h:c.height});};im.onerror=no;im.src=url;};
+ if(typeof src==='string')go(src);else{const r=new FileReader();r.onload=()=>go(r.result);r.onerror=no;r.readAsDataURL(src);}});}
+function rteHtml(key,label,hint,html){
+ return `<div class="sec"><h4>${label}</h4>
+ <div class="rte-bar" data-for="${key}">
+  <button type="button" data-c="bold" title="Bold"><b>B</b></button><button type="button" data-c="italic" title="Italic"><i>I</i></button><button type="button" data-c="underline" title="Underline"><u>U</u></button>
+  <button type="button" data-c="insertUnorderedList" title="Bullets">• List</button><button type="button" data-c="insertOrderedList" title="Numbering">1. List</button>
+  <button type="button" data-c="table" title="Insert table">▦ Table</button><button type="button" data-c="image" title="Insert image">🖼 Image</button><button type="button" data-c="removeFormat" title="Clear formatting">Clear format</button>
+ </div>
+ <div class="rte" contenteditable="true" data-r="${key}" data-ph="${esc(hint)}">${clean(html)}</div></div>`;
+}
+function bindRte(el){
+ const file=document.createElement('input');file.type='file';file.accept='image/*';file.multiple=true;let target=null;
+ const insertImgs=async files=>{for(const f of files){if(!/^image\//.test(f.type))continue;try{const r=await imgToData(f);document.execCommand('insertHTML',false,`<img src="${r.url}"><br>`);}catch(e){toast('Could not read that image',true);}}};
+ file.onchange=async()=>{if(target){target.focus();if(savedRange){const s=getSelection();s.removeAllRanges();s.addRange(savedRange);}}await insertImgs([...file.files]);file.value='';};
+ let savedRange=null;
+ el.querySelectorAll('.rte').forEach(ed=>{
+  ed.addEventListener('blur',()=>{const s=getSelection();if(s.rangeCount&&ed.contains(s.anchorNode))savedRange=s.getRangeAt(0).cloneRange();});
+  ed.addEventListener('paste',async e=>{
+   const cd=e.clipboardData;if(!cd)return;
+   const html=cd.getData('text/html');
+   const files=[...(cd.files||[])].filter(f=>/^image\//.test(f.type));
+   if(html){e.preventDefault();let h=clean(html);
+    // shrink any big pasted inline images
+    const tmp=document.createElement('div');tmp.innerHTML=h;
+    for(const im of tmp.querySelectorAll('img')){if(im.src.length>120000){try{im.src=(await imgToData(im.src)).url;}catch(x){im.remove();}}}
+    document.execCommand('insertHTML',false,tmp.innerHTML);return;}
+   if(files.length){e.preventDefault();await insertImgs(files);return;}
+  });
+  ed.addEventListener('drop',async e=>{const fs=[...(e.dataTransfer?.files||[])].filter(f=>/^image\//.test(f.type));if(fs.length){e.preventDefault();ed.focus();await insertImgs(fs);}});
+ });
+ el.querySelectorAll('.rte-bar').forEach(bar=>{
+  const ed=el.querySelector(`[data-r="${bar.dataset.for}"]`);
+  bar.querySelectorAll('button').forEach(b=>{
+   b.addEventListener('mousedown',e=>e.preventDefault());
+   b.onclick=()=>{const c=b.dataset.c;ed.focus();
+    if(c==='table'){document.execCommand('insertHTML',false,'<table><tbody>'+'<tr>'+'<td>&nbsp;</td>'.repeat(3)+'</tr>'.repeat(1)+('<tr>'+'<td>&nbsp;</td>'.repeat(3)+'</tr>').repeat(2)+'</tbody></table><br>');return;}
+    if(c==='image'){target=ed;const s=getSelection();savedRange=s.rangeCount?s.getRangeAt(0).cloneRange():null;file.click();return;}
+    document.execCommand(c,false,null);};
+  });
+ });
+}
+
+function editNote(id){
+ const n=id?S.notes.find(d=>d.id===id)?.data():null;
+ const d=n||{no:nextNoteNo(),date:today(),department:'International Marketing',preparedBy:''};
+ const {el,close}=modal(`<h3>${id?'Edit':'New'} approval note</h3>
+ <div class="fg">
+  <label class="f w4">Subject<input data-f="subject" value="${esc(d.subject)}" placeholder="Approval for …"></label>
+  <label class="f">Note no.<input data-f="no" value="${esc(d.no)}"></label>
+  <label class="f">Date<input type="date" data-f="date" value="${esc(d.date)}"></label>
+  <label class="f">Country<select data-f="territory"><option value="">Select country…</option>${countryOptions(d.territory,true)}</select></label>
+  <label class="f">Region<input data-f="region" value="${esc(d.region||regionOf(d.territory)||(visibleRegions().length===1?visibleRegions()[0]:''))}" readonly style="background:#f4f6f9"></label>
+  <label class="f w2">Prepared by<input data-f="preparedBy" value="${esc(d.preparedBy)}"></label>
+  <label class="f w2">Department<input data-f="department" value="${esc(d.department)}"></label>
+ </div>
+ ${SECTIONS.map(([k,l,h])=>rteHtml(k,l,h,d[k])).join('')}
+ <div class="fg sec">
+  <label class="f">Value for approval (USD, optional)<input data-f="claimValue" value="${esc(d.claimValue)}" placeholder="e.g. 38968"></label>
+  <label class="f">Reviewed by (optional)<input data-f="reviewer1" value="${esc(d.reviewer1)}"></label>
+  <label class="f">Reviewed by (optional)<input data-f="reviewer2" value="${esc(d.reviewer2)}"></label>
+  <label class="f">Approver (Admin)<input data-f="approver" value="${esc(d.approver)}"></label>
+ </div>
+ <div class="row" style="margin-top:18px"><button class="btn" id="cx">Cancel</button><span class="sp"></span>
+  <button class="btn" id="svD">Save as draft</button><button class="btn p" id="svS">Submit for approval</button></div>`,true);
+ bindRte(el);
+ const tSel=el.querySelector('[data-f=territory]');tSel.onchange=()=>{el.querySelector('[data-f=region]').value=regionOf(tSel.value);};
+ el.querySelector('#cx').onclick=close;
+ const save=async(submit)=>{
+  const o={};el.querySelectorAll('[data-f]').forEach(i=>o[i.dataset.f]=i.value.trim());
+  SECTIONS.forEach(([k])=>{const h=clean(el.querySelector(`[data-r="${k}"]`).innerHTML);o[k]=isEmptyRich(h)?'':h;});
+  if(!o.subject){toast('Subject is required',true);return;}
+  if(!o.territory){toast('Select the country',true);return;}
+  o.region=regionOf(o.territory)||o.region;
+  if(!canWrite(o.region)){toast('You cannot raise notes for that region',true);return;}
+  if(submit&&!o.objective){toast('Please fill in the Objective before submitting',true);return;}
+  const body={...o,submit};
+  if(JSON.stringify(body).length>3800000){toast('This note is too large to save, mostly because of images. Remove or crop some screenshots and try again.',true);return;}
+  if(await safe(id?api('PUT','/api/notes/'+id,body):api('POST','/api/notes',body),submit?'Submitted for approval':'Draft saved')){el.remove();modalOpen=false;render();}
+ };
+ el.querySelector('#svD').onclick=()=>save(false);
+ el.querySelector('#svS').onclick=()=>save(true);
+}
+function openNote(id){
+ const doc=S.notes.find(d=>d.id===id);if(!doc)return;const n=doc.data();
+ if(!canSeeRegion(n.region)){toast('This note belongs to a region you cannot access',true);return;}
+ const editable=canWrite(n.region)&&['Draft','Returned'].includes(n.status)&&(n.createdBy===myId()||me().role==='Admin');
+ const deletable=(editable&&n.createdBy===myId())||me().manage;
+ const nx=NEXT[n.status];
+ const approvable=nx&&canApprove(n.region);
+ const nxLabel='Approve';
+ const finalable=n.status==='Approved'&&me().manage;
+ const printable=['Approved','Final'].includes(n.status);
+ const canUpload=printable;
+ const {el,close}=modal(`
+ <div class="row" style="margin-bottom:14px"><span class="st ${esc(n.status)}">${esc(NOTE_FLOW[n.status]||n.status)}</span><span class="chip">${esc(n.region)}</span><span class="sp"></span>
+  ${printable?`<button class="btn sm n" id="pr">🖨 Print / Download PDF</button>`:''}
+  ${editable?`<button class="btn sm" id="ed">Edit</button>`:''}
+  ${deletable?`<button class="btn sm d" id="del">Delete</button>`:''}
+  <button class="btn sm" id="cx">Close</button></div>
+ <div class="doc">
+  <div class="t">Approval Note</div>
+  <table class="hd"><tr><td class="k">Subject</td><td>${esc(n.subject)}</td><td class="k" style="width:80px">No.</td><td style="width:150px">${esc(n.no)}</td></tr>
+  <tr><td class="k">Prepared by</td><td>${esc(n.preparedBy)}</td><td class="k">Date</td><td>${fmtD(n.date)}</td></tr>
+  <tr><td class="k">Department</td><td colspan="3">${esc(n.department)}</td></tr>
+  <tr><td class="k">Country</td><td>${esc(n.territory)}</td><td class="k">Region</td><td>${esc(n.region)}</td></tr></table>
+  ${SECTIONS.map(([k,l])=>isEmptyRich(n[k])?'':`<h5>${l}</h5><div class="rich">${clean(n[k])}</div>`).join('')}
+  ${n.claimValue?`<p><b>Value for approval: USD ${money(num(n.claimValue))}</b></p>`:''}
+  <div class="sig">
+   <div><b>Raised by</b><br>${esc(n.preparedBy)||'—'}<br><span class="small muted">${esc(n.region)}${n.createdBy?' · '+esc(n.createdBy):''}</span></div>
+   <div><b>Approved by</b><br>${esc(n.approver)||'—'}<br>${sigStamp(n,'Approved')}</div>
+   <div><b>Mr Guhaprasad</b><br>${n.status==='Final'?`<span class="small" style="color:var(--ok)">✓ Paper approval on ${fmtD(n.ceoDate)}${n.ceoRef?' · Ref '+esc(n.ceoRef):''}</span>`:'<span class="small muted">Pending</span>'}</div>
+  </div>
+ </div>
+ ${finalable?`<div class="card" style="margin-top:14px;border-color:var(--teal)"><h2>Record final approval (after CEO's paper approval)</h2>
+  <p class="muted small" style="margin-top:-6px">Print this note, get the signature on paper, scan it, then upload the scan and record the final approval here.</p>
+  <div class="fg"><label class="f">CEO approval date<input type="date" id="cd" value="${today()}"></label><label class="f">Reference / file no. (optional)<input id="crf"></label><label class="f w2">Remarks (optional)<input id="crm"></label>
+  <label class="f w4">Signed copy (scan / photo of the signed note – PDF, JPG or PNG, max 15 MB)<input type="file" id="cscan" accept="application/pdf,image/jpeg,image/png"></label></div>
+  <div class="row" style="margin-top:10px"><button class="btn p" id="fin">✓ Mark as finally approved</button></div></div>`:''}
+ ${approvable?`<div class="card" style="margin-top:14px"><h2>Your action</h2>
+  <label class="f">Comment (optional; required to return or reject)<textarea id="cm" style="min-height:60px"></textarea></label>
+  <div class="row" style="margin-top:10px"><button class="btn p" id="ap">✓ ${nxLabel}</button><button class="btn" id="rt">↩ Return for changes</button><button class="btn d" id="rj">✕ Reject</button></div></div>`:''}
+ ${(n.files||[]).length||canUpload?`<div class="card" style="margin-top:14px"><div class="row"><h2 style="margin:0;flex:1">📎 Signed copies</h2>${canUpload?`<label class="btn sm" style="cursor:pointer">⬆ Upload signed scan<input type="file" id="upscan" accept="application/pdf,image/jpeg,image/png" style="display:none"></label>`:''}</div>
+  ${(n.files||[]).map(f=>`<div class="row" style="padding:8px 0;border-bottom:1px solid #f0f2f5"><span>${f.mime==='application/pdf'?'📄':'🖼'}</span><a href="/api/notes/${esc(n.id)}/files/${esc(f.id)}" target="_blank" rel="noopener"><b>${esc(f.filename)}</b></a><span class="muted small">${Math.max(1,Math.round(f.size/1024))} KB · ${esc(f.by)} · ${fmtT(f.at)}</span><span class="sp"></span><a class="btn sm" href="/api/notes/${esc(n.id)}/files/${esc(f.id)}?download=1">Download</a>${me().manage?` <button class="btn sm d" data-rmf="${esc(f.id)}">Remove</button>`:''}</div>`).join('')||'<div class="muted small" style="padding-top:8px">No signed copy uploaded yet.</div>'}</div>`:''}
+ <div class="card" style="margin-top:14px"><h2>Approval trail</h2><ul class="trail">${(n.trail||[]).map(t=>`<li><b>${esc(t.action)}</b> — ${esc(nm(t.by))}, ${fmtT(t.at)}${t.comment?`<div class="muted small">“${esc(t.comment)}”</div>`:''}</li>`).join('')||'<li class="muted">No actions yet.</li>'}</ul></div>`,true);
+ el.querySelector('#cx').onclick=close;
+ const ed=el.querySelector('#ed');if(ed)ed.onclick=()=>{el.remove();modalOpen=false;editNote(id);};
+ const dl=el.querySelector('#del');if(dl)dl.onclick=async()=>{if(dl.dataset.sure){if(await safe(api('DELETE','/api/notes/'+id),'Note deleted')){el.remove();modalOpen=false;render();}}else{dl.dataset.sure=1;dl.textContent='Click again to delete';}};
+ const act=async(status,label,needC)=>{
+  const c=el.querySelector('#cm').value.trim();
+  if(needC&&!c){toast('Please add a comment',true);return;}
+  const action={Approved:'approve',Returned:'return',Rejected:'reject'}[status];
+  if(await safe(api('POST','/api/notes/'+id+'/action',{action,comment:c}),label)){el.remove();modalOpen=false;render();}
+ };
+ const pr=el.querySelector('#pr');if(pr)pr.onclick=()=>printNote(n);
+ const up=el.querySelector('#upscan');if(up)up.onchange=async()=>{const f=up.files[0];if(!f)return;if(await uploadScan(id,f)){await refresh();closeM(el);openNote(id);}};
+ el.querySelectorAll('[data-rmf]').forEach(b=>b.onclick=async()=>{if(b.dataset.sure){if(await safe(api('DELETE',`/api/notes/${id}/files/${b.dataset.rmf}`),'Removed')){closeM(el);openNote(id);}}else{b.dataset.sure=1;b.textContent='Confirm';}});
+ const fin=el.querySelector('#fin');if(fin)fin.onclick=async()=>{
+  const cd=el.querySelector('#cd').value;if(!cd){toast('Enter the CEO approval date',true);return;}
+  const sf=el.querySelector('#cscan').files[0];
+  if(!sf&&!(n.files||[]).length&&!fin.dataset.warn){fin.dataset.warn=1;toast('No signed scan attached. Attach it, or click again to finish without it.',true);return;}
+  fin.disabled=true;
+  if(sf&&!(await uploadScan(id,sf))){fin.disabled=false;return;}
+  if(await safe(api('POST','/api/notes/'+id+'/action',{action:'final',ceoDate:cd,ceoRef:el.querySelector('#crf').value.trim(),comment:el.querySelector('#crm').value.trim()}),'Marked as finally approved')){el.remove();modalOpen=false;render();}
+ };
+ if(approvable){
+  el.querySelector('#ap').onclick=()=>act('Approved','Approved');
+  el.querySelector('#rt').onclick=()=>act('Returned','Returned for changes',true);
+  el.querySelector('#rj').onclick=()=>act('Rejected','Rejected',true);
+ }
+}
+async function uploadScan(id,f){
+ if(!['application/pdf','image/jpeg','image/png'].includes(f.type)){toast('Upload a PDF, JPG or PNG file',true);return false;}
+ if(f.size>15*1024*1024){toast('File is larger than 15 MB',true);return false;}
+ try{toast('Uploading signed copy…');const r=await fetch(`/api/notes/${id}/files`,{method:'POST',credentials:'same-origin',headers:{'Content-Type':f.type,'X-Requested-With':'aculife-ib','X-Filename':encodeURIComponent(f.name)},body:f});
+  if(!r.ok){let m='Upload failed';try{m=(await r.json()).error||m;}catch(e){}throw new Error(m);}toast('Signed copy uploaded');return true;}
+ catch(e){toast(e.message,true);return false;}
+}
+function sigStamp(n,step){const t=[...(n.trail||[])].reverse().find(x=>x.step===step);return t?`<span class="small" style="color:var(--ok)">✓ ${esc(nm(t.by))} · ${fmtT(t.at)}</span>`:`<span class="small muted">Pending</span>`;}
+
+/* ---------- print (PDF) ---------- */
+function loadScript(src){return new Promise((ok,no)=>{if(document.querySelector(`script[src="${src}"]`)){ok();return;}const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=no;document.head.appendChild(s);});}
+async function buildNotePdf(n,pagesHint){
+ const {jsPDF}=window.jspdf;const doc=new jsPDF({unit:'pt',format:'a4'});
+ const W=doc.internal.pageSize.getWidth(),H=doc.internal.pageSize.getHeight(),M=40;let y=48;
+ const need=h=>{if(y+h>H-50){doc.addPage();y=50;}};
+ doc.setFont('helvetica','bold');doc.setFontSize(15);const t='Approval Note';const tw=doc.getTextWidth(t);
+ doc.text(t,(W-tw)/2,y);doc.setLineWidth(.8);doc.line((W-tw)/2,y+3,(W+tw)/2,y+3);y+=18;
+ doc.autoTable({startY:y,theme:'grid',margin:{left:M,right:M},styles:{fontSize:9.5,cellPadding:5,lineColor:[120,120,120],lineWidth:.5,textColor:20},
+  columnStyles:{0:{fontStyle:'bold',cellWidth:90,fillColor:[244,246,249]},2:{fontStyle:'bold',cellWidth:70,fillColor:[244,246,249]},3:{cellWidth:110}},
+  body:[['Subject',n.subject||'','#',n.no||''],['Prepared by',n.preparedBy||'','Date',fmtD(n.date)],['Department',n.department||'','No. of pages',String(pagesHint||1)],['Country',n.territory||'','Region',n.region||'']]});
+ y=doc.lastAutoTable.finalY+20;
+ const inlineTags=new Set(['B','STRONG','I','EM','U','SPAN','A','SUB','SUP']);
+ const textOf=node=>{const c=node.cloneNode(true);if(c.querySelectorAll)c.querySelectorAll('br').forEach(b=>b.replaceWith('\n'));return c.textContent;};
+ const write=(text,bold,indent)=>{const x=M+(indent||0);doc.setFont('helvetica',bold?'bold':'normal');doc.setFontSize(10);
+  String(text).replace(/ /g,' ').split('\n').forEach(line=>{line=line.replace(/[ \t]+/g,' ').trim();if(!line){y+=5;return;}doc.splitTextToSize(line,W-2*M-(indent||0)).forEach(l=>{need(14);doc.text(l,x,y);y+=13.5;});});};
+ const addImg=async src=>{try{const r=await imgToData(src);let w=Math.min(W-2*M,r.w*0.6),h=w*r.h/r.w;const maxH=H-120;if(h>maxH){h=maxH;w=h*r.w/r.h;}need(h+8);doc.addImage(r.url,'JPEG',M,y,w,h);y+=h+10;}catch(e){}};
+ const block=async node=>{
+  if(node.nodeType===3){const t=node.textContent;if(t.trim())write(t);return;}
+  if(node.nodeType!==1)return;const tag=node.tagName;
+  if(tag==='TABLE'){y+=2;need(30);doc.autoTable({html:node,startY:y,theme:'grid',margin:{left:M,right:M},styles:{fontSize:8,cellPadding:3,lineColor:[120,120,120],lineWidth:.4,textColor:20,fillColor:false},headStyles:{fillColor:[230,234,240],textColor:20,fontStyle:'bold'},useCss:false});y=doc.lastAutoTable.finalY+10;return;}
+  if(tag==='IMG'){await addImg(node.getAttribute('src'));return;}
+  if(tag==='UL'||tag==='OL'){let i=1;for(const li of node.children){write((tag==='OL'?(i++)+'. ':'•  ')+textOf(li).replace(/\s*\n\s*/g,' '),false,10);}y+=4;return;}
+  if(tag==='BR'){y+=6;return;}
+  if(tag==='HR'){need(10);doc.setLineWidth(.4);doc.line(M,y,W-M,y);y+=10;return;}
+  if(/^H[1-4]$/.test(tag)){y+=2;write(textOf(node),true);return;}
+  if(node.querySelector('table,img,ul,ol,div,p,h1,h2,h3,h4')){await blocks(node);return;}
+  write(textOf(node),tag==='B'||tag==='STRONG');if(tag==='P')y+=4;
+ };
+ const blocks=async parent=>{let buf=[];const flush=()=>{if(!buf.length)return;const t=buf.map(textOf).join('');const allBold=buf.every(b=>b.nodeType===1&&(b.tagName==='B'||b.tagName==='STRONG'));if(t.trim())write(t,allBold);buf=[];};
+  for(const c of [...parent.childNodes]){if(c.nodeType===3||(c.nodeType===1&&inlineTags.has(c.tagName)&&!c.querySelector('img,table'))){buf.push(c);continue;}flush();await block(c);}flush();};
+ const rich=async(head,html)=>{if(isEmptyRich(html))return;need(34);doc.setFont('helvetica','bold');doc.setFontSize(11);doc.text(head,M,y);y+=15;const box=document.createElement('div');box.innerHTML=clean(html);await blocks(box);y+=8;};
+ for(const [k,l] of SECTIONS)await rich(l,n[k]);
+ if(n.claimValue){need(20);doc.setFont('helvetica','bold');doc.setFontSize(10.5);doc.text('Value for approval: USD '+money(num(n.claimValue)),M,y);y+=20;}
+ // signatures
+ need(110);y+=34;const cw=(W-2*M)/4;
+ const appr=[...(n.trail||[])].reverse().find(x=>x.step==='Approved');
+ const sig=[['Prepared by',n.preparedBy||''],['Reviewed by',[n.reviewer1,n.reviewer2].filter(Boolean).join(', ')],['Approved by',n.approver||''],['Mr Guhaprasad','']];
+ sig.forEach((s,i)=>{const x=M+i*cw;doc.setLineWidth(.5);doc.line(x+4,y,x+cw-10,y);doc.setFont('helvetica','bold');doc.setFontSize(9);doc.text(s[0],x+4,y+13);doc.setFont('helvetica','normal');doc.splitTextToSize(s[1],cw-14).slice(0,3).forEach((l,k)=>doc.text(l,x+4,y+26+k*11));});
+ if(n.status==='Final'){doc.setFontSize(8);doc.setTextColor(30,132,73);doc.text('CEO approval on paper: '+fmtD(n.ceoDate),M+3*cw+4,y+62,{maxWidth:cw-10});doc.setTextColor(20);}
+ const pages=doc.getNumberOfPages();
+ for(let i=1;i<=pages;i++){doc.setPage(i);doc.setFontSize(7.5);doc.setTextColor(120);doc.text(`Aculife-IB Portal · ${n.no||''} · Page ${i} of ${pages}`,M,H-24);doc.setTextColor(20);}
+ return {doc,pages};
+}
+function saveBlob(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);}
+async function printNote(n){
+ try{
+  toast('Preparing print copy…');
+  await loadScript('/vendor/jspdf.js');
+  await loadScript('/vendor/jspdf-autotable.js');
+  let r=await buildNotePdf(n,1);if(r.pages>1)r=await buildNotePdf(n,r.pages);
+  const blob=r.doc.output('blob');
+  saveBlob(blob,`Approval Note ${String(n.no||'').replace(/[\/\\]/g,'-')} - ${n.territory||''}.pdf`);
+  try{const u=URL.createObjectURL(blob);const w=window.open(u,'_blank');if(!w)toast('PDF downloaded – open it to print');setTimeout(()=>URL.revokeObjectURL(u),60000);}catch(e){}
+ }catch(e){toast('Could not create the print copy. Please try again.',true);}
+}
+
+/* ---------- task sheet (formerly priority sheet: partners with task lines) ---------- */
+let pf={q:'',country:'',priority:'',type:'',status:'Open',stale:false};
+const lastUpd=t=>{const u=(t.updates||[]).filter(x=>!x.system);return [u[u.length-1],u[u.length-2]];};
+const updToday=t=>(t.updates||[]).some(u=>u.on===today()&&!u.system);
+const overdue=t=>t.tcd&&t.tcd<today()&&t.status!=='Done';
+function prioScope(){
+ return S.prio.map(d=>d.data()).filter(p=>inScope(p.region)).sort((a,b)=>(a.order??0)-(b.order??0));
+}
+function prioView(v,m){
+ const all=prioScope();
+ const countries=[...new Set(all.map(p=>p.country))].sort();
+ const qq=pf.q.toLowerCase();
+ const taskOk=t=>(!pf.status||(pf.status==='Open'?t.status!=='Done':t.status===pf.status))&&(!pf.stale||(t.status!=='Done'&&!updToday(t)));
+ const list=all.filter(p=>(!pf.country||p.country===pf.country)&&(!pf.priority||p.priority===pf.priority)&&(!pf.type||p.type===pf.type))
+  .map(p=>{const hit=!qq||[p.partner,p.country].join(' ').toLowerCase().includes(qq);
+   const tasks=p.tasks.filter(t=>taskOk(t)&&(hit||[t.task,...(t.updates||[]).slice(-2).map(u=>u.text)].join(' ').toLowerCase().includes(qq)));
+   return {...p,shown:tasks,hit};})
+  .filter(p=>p.shown.length||(p.hit&&!p.tasks.length&&!pf.stale));
+ const open=all.flatMap(p=>p.tasks).filter(t=>t.status!=='Done');
+ const done=open.filter(updToday).length;
+ const canAdd=visibleRegions().some(r=>canWrite(r));
+ const regLabel=S.region==='ALL'?(m.regions.length>1?'all regions':m.regions[0]):S.region;
+ v.innerHTML=`
+ <div class="card" style="display:flex;align-items:center;gap:18px;margin-bottom:14px;padding:14px 18px">
+  <div><div style="font-size:22px;font-weight:700;color:${done===open.length&&open.length?'var(--ok)':'var(--navy)'}">${done} / ${open.length}</div><div class="muted small">open tasks updated today (${fmtD(today())})</div></div>
+  <div style="flex:1;height:8px;background:#eef1f4;border-radius:9px;overflow:hidden;max-width:360px"><div style="height:100%;width:${open.length?Math.round(done*100/open.length):0}%;background:var(--teal)"></div></div>
+  <span class="sp"></span>
+  ${canAdd&&open.length?`<button class="btn p" id="daily">📝 Today's update</button>`:''}
+  <button class="btn n" id="xls">⬇ Download Excel (${esc(regLabel)})</button>
+ </div>
+ <div class="bar">
+  <input type="search" id="pq" placeholder="Search distributor, task, update…" value="${esc(pf.q)}">
+  <select id="pc"><option value="">All countries</option>${countries.map(c=>`<option ${pf.country===c?'selected':''}>${esc(c)}</option>`).join('')}</select>
+  <select id="pp"><option value="">All priorities</option>${['VH','H','M'].map(c=>`<option ${pf.priority===c?'selected':''}>${c}</option>`).join('')}</select>
+  <select id="pt"><option value="">Distributor & RA</option>${['Distributor','RA'].map(c=>`<option ${pf.type===c?'selected':''}>${c}</option>`).join('')}</select>
+  <select id="ps"><option value="Open" ${pf.status==='Open'?'selected':''}>Open tasks</option><option value="Done" ${pf.status==='Done'?'selected':''}>Done tasks</option><option value="" ${!pf.status?'selected':''}>All tasks</option></select>
+  <label class="small row" style="gap:5px"><input type="checkbox" id="pstale" ${pf.stale?'checked':''}> <span style="color:#d68910">●</span> Not updated today</label>
+  <span class="sp"></span>${canAdd?`<button class="btn" id="padd">+ Add distributor / RA</button>`:''}
+ </div>
+ <div class="tbl" style="max-height:calc(100vh - 290px)"><table class="ptbl"><thead><tr><th>Country</th><th>Pri.</th><th>Type</th><th>Distributor / RA</th><th>#</th><th style="min-width:180px">Task</th><th>TCD</th><th>Previous TCD</th><th style="min-width:230px">Latest update</th><th style="min-width:170px">Previous update</th></tr></thead><tbody>
+ ${list.map(p=>{const ts=p.shown;const rs=Math.max(1,ts.length);
+  const pcell=`<td rowspan="${rs}" class="pc"><b>${esc(p.country)}</b>${clsOf(p.country)?` <span class="chip">${esc(clsOf(p.country))}</span>`:''}${m.role==='Admin'?`<div class="muted small">${esc(p.region)}</div>`:''}</td>
+   <td rowspan="${rs}" class="pc"><span class="pr ${esc(p.priority)}">${esc(p.priority)}</span></td><td rowspan="${rs}" class="pc">${esc(p.type)}</td>
+   <td rowspan="${rs}" class="pc"><b>${esc(p.partner)}</b>${p.value?`<div class="muted small">USD ${esc(p.value)} Lac</div>`:''}
+    ${canWrite(p.region)?`<div class="row" style="gap:4px;margin-top:6px;flex-wrap:nowrap"><button class="btn sm" data-addtask="${p.id}">+ Task</button><button class="btn sm" data-editp="${p.id}">Edit</button></div>`:''}</td>`;
+  if(!ts.length)return `<tr>${pcell}<td colspan="6" class="muted small">No tasks yet — click “+ Task”.</td></tr>`;
+  return ts.map((t,i)=>{const [l,pv]=lastUpd(t);const num=p.tasks.indexOf(t)+1;
+   return `<tr class="click task ${t.status==='Done'?'done':''}" data-task="${t.id}">${i===0?pcell:''}
+    <td class="muted" style="white-space:nowrap">${num} ${t.status==='Done'?'':updToday(t)?'<span title="Updated today" style="color:var(--ok)">✓</span>':'<span title="Not updated today" style="color:#d68910">●</span>'}</td>
+    <td><div class="clamp" style="max-width:240px">${esc(t.task)}</div>${t.status!=='Open'?`<span class="st ${t.status==='Done'?'Approved':'Returned'}" style="font-size:11px">${esc(t.status)}</span>`:''}</td>
+    <td style="white-space:nowrap" class="${overdue(t)?'od':''}">${t.tcd?fmtD(t.tcd):'<span class="muted">—</span>'}${overdue(t)?'<div class="small">overdue</div>':''}</td>
+    <td class="small muted" style="white-space:nowrap">${(t.tcdHistory||[]).slice().reverse().slice(0,3).map(h=>`<s>${fmtD(h.tcd)}</s>`).join('<br>')}${(t.tcdHistory||[]).length>3?`<br>+${t.tcdHistory.length-3} more`:''}</td>
+    <td>${l?`<b class="small">${fmtD(l.on)}</b> <span class="muted small">· ${esc(l.by)}</span><div class="clamp" style="max-width:300px">${esc(l.text)}</div>`:'<span class="muted small">No update yet</span>'}</td>
+    <td class="small muted">${pv?`<b>${fmtD(pv.on)}</b><div class="clamp" style="max-width:220px">${esc(pv.text)}</div>`:''}</td>
+    </tr>`;}).join('');
+ }).join('')||`<tr><td colspan="10" class="empty">No rows match these filters.</td></tr>`}
+ </tbody></table></div>`;
+ const q=$('#pq');q.oninput=()=>{pf.q=q.value;const p=q.selectionStart;prioView(v,m);const n=$('#pq');n.focus();n.setSelectionRange(p,p);};
+ $('#pc').onchange=e=>{pf.country=e.target.value;prioView(v,m);};
+ $('#pp').onchange=e=>{pf.priority=e.target.value;prioView(v,m);};
+ $('#pt').onchange=e=>{pf.type=e.target.value;prioView(v,m);};
+ $('#ps').onchange=e=>{pf.status=e.target.value;prioView(v,m);};
+ $('#pstale').onchange=e=>{pf.stale=e.target.checked;prioView(v,m);};
+ const a=$('#padd');if(a)a.onclick=()=>editPartner(null);
+ const dly=$('#daily');if(dly)dly.onclick=dailyUpdate;
+ $('#xls').onclick=downloadXlsx;
+ v.querySelectorAll('[data-addtask]').forEach(b=>b.onclick=e=>{e.stopPropagation();addTask(b.dataset.addtask);});
+ v.querySelectorAll('[data-editp]').forEach(b=>b.onclick=e=>{e.stopPropagation();editPartner(b.dataset.editp);});
+ v.querySelectorAll('tr[data-task]').forEach(r=>r.onclick=e=>{if(e.target.closest('.pc'))return;openTask(r.dataset.task);});
+}
+function findTask(id){for(const d of S.prio){const p=d.data();const t=p.tasks.find(x=>x.id===id);if(t)return {p,t};}return {};}
+const closeM=el=>{el.remove();modalOpen=false;render();};
+function taskLines(){return `<div id="tl"></div><button class="btn sm" id="tladd" type="button" style="margin-top:6px">+ Add another task</button>`;}
+function bindTaskLines(el){
+ const box=el.querySelector('#tl');
+ const add=()=>{box.insertAdjacentHTML('beforeend',`<div class="fg tline" style="margin-bottom:8px;grid-template-columns:3fr 1fr auto"><label class="f">Task<input data-tk="task" placeholder="e.g. Finalise first PO for Heparin"></label><label class="f">TCD<input type="date" data-tk="tcd"></label><button class="btn sm d" type="button" style="align-self:end" data-rm>✕</button></div>`);};
+ box.addEventListener('click',e=>{if(e.target.matches('[data-rm]'))e.target.closest('.tline').remove();});
+ el.querySelector('#tladd').onclick=add;add();
+ return ()=>[...box.querySelectorAll('.tline')].map(r=>({task:r.querySelector('[data-tk=task]').value.trim(),tcd:r.querySelector('[data-tk=tcd]').value})).filter(x=>x.task);
+}
+function editPartner(id){
+ const p=id?S.prio.find(d=>d.id===id)?.data():null;
+ const d=p||{priority:'H',type:'Distributor'};
+ const {el,close}=modal(`<h3>${p?'Edit '+esc(p.partner):'Add distributor / RA'}</h3>
+ <div class="fg">
+  <label class="f">Country<select data-f="country"><option value="">Select country…</option>${countryOptions(d.country,true)}</select></label>
+  <label class="f">Region<input data-f="region" value="${esc(d.region||regionOf(d.country))}" readonly style="background:#f4f6f9"></label>
+  <label class="f">Priority<select data-f="priority">${['VH','H','M'].map(x=>`<option ${d.priority===x?'selected':''}>${x}</option>`).join('')}</select></label>
+  <label class="f">Distributor or RA<select data-f="type">${['Distributor','RA'].map(x=>`<option ${d.type===x?'selected':''}>${x}</option>`).join('')}</select></label>
+  <label class="f w3" style="grid-column:span 3">Distributor / RA name<input data-f="partner" value="${esc(d.partner)}"></label>
+  <label class="f">Business value (USD Lac)<input data-f="value" value="${esc(d.value)}"></label>
+ </div>
+ ${p?'':`<div class="sec"><h4>Tasks</h4>${taskLines()}</div>`}
+ <div class="row" style="margin-top:16px">${p&&me().role==='Admin'?`<button class="btn d" id="pdel">Delete distributor & all its tasks</button>`:''}<span class="sp"></span><button class="btn" id="cx">Cancel</button><button class="btn p" id="psv">Save</button></div>`);
+ el.querySelector('#cx').onclick=close;
+ const cSel=el.querySelector('[data-f=country]');cSel.onchange=()=>{el.querySelector('[data-f=region]').value=regionOf(cSel.value);};
+ const getTasks=p?null:bindTaskLines(el);
+ const dl=el.querySelector('#pdel');if(dl)dl.onclick=async()=>{if(dl.dataset.sure){if(await safe(api('DELETE','/api/priority/'+id),'Deleted'))closeM(el);}else{dl.dataset.sure=1;dl.textContent='Click again – this deletes all tasks and history';}};
+ el.querySelector('#psv').onclick=async()=>{
+  const o={};el.querySelectorAll('[data-f]').forEach(i=>o[i.dataset.f]=i.value.trim());
+  if(!o.country||!o.partner){toast('Country and name are required',true);return;}
+  if(getTasks)o.tasks=getTasks();
+  if(await safe(id?api('PUT','/api/priority/'+id,o):api('POST','/api/priority',o),'Saved'))closeM(el);
+ };
+}
+function addTask(pid){
+ const p=S.prio.find(d=>d.id===pid)?.data();if(!p)return;
+ const {el,close}=modal(`<h3>Add task – ${esc(p.partner)} <span class="muted" style="font-weight:400">(${esc(p.country)})</span></h3>${taskLines()}
+ <div class="row" style="margin-top:16px"><span class="sp"></span><button class="btn" id="cx">Cancel</button><button class="btn p" id="sv">Save</button></div>`);
+ el.querySelector('#cx').onclick=close;const get=bindTaskLines(el);
+ el.querySelector('#sv').onclick=async()=>{const ts=get();if(!ts.length){toast('Enter at least one task',true);return;}
+  try{for(const t of ts)await api('POST',`/api/priority/${pid}/tasks`,t);toast('Task added');await refresh();closeM(el);}catch(e){toast(e.message,true);}};
+}
+function openTask(id){
+ const {p,t}=findTask(id);if(!t)return;
+ const can=canWrite(p.region);
+ const ups=(t.updates||[]).slice().reverse();
+ const {el,close}=modal(`<h3>${esc(p.partner)} <span class="muted" style="font-weight:400">· ${esc(p.country)} · ${esc(p.type)}</span></h3>
+ <div class="fg">
+  <label class="f w4">Task<textarea data-f="task" style="min-height:56px" ${can?'':'disabled'}>${esc(t.task)}</textarea></label>
+  <label class="f">Current TCD<input type="date" data-f="tcd" value="${esc(t.tcd)}" ${can?'':'disabled'}></label>
+  <label class="f w2">Reason for TCD change <span class="muted" style="font-weight:400">(if you change it)</span><input data-f="tcdReason" placeholder="e.g. MOH query, documents awaited" ${can?'':'disabled'}></label>
+  <label class="f">Status<select data-f="status" ${can?'':'disabled'}>${['Open','On hold','Done'].map(x=>`<option ${t.status===x?'selected':''}>${x}</option>`).join('')}</select></label>
+  ${can?`<label class="f w4" style="background:#f3fafa;padding:12px;border-radius:8px;border:1px dashed var(--teal)">Today's update (${fmtD(today())})<textarea data-f="update" style="min-height:80px" placeholder="What happened today? e.g. Last email 14-Nov, PO expected next week…"></textarea></label>`:''}
+ </div>
+ ${(t.tcdHistory||[]).length?`<div class="sec"><h4>TCD history</h4><table class="small" style="width:auto">${t.tcdHistory.slice().reverse().map(h=>`<tr><td style="padding:3px 14px 3px 0"><s>${fmtD(h.tcd)}</s></td><td class="muted" style="padding:3px 14px 3px 0">changed on ${fmtD(h.changedOn)} by ${esc(h.by)}</td><td>${esc(h.reason)}</td></tr>`).join('')}</table></div>`:''}
+ <div class="sec"><h4>Update history (${ups.filter(u=>!u.system).length})</h4>
+  <div style="max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:4px 12px">${ups.map(u=>`<div style="padding:8px 0;border-bottom:1px solid #f0f2f5"><b class="small">${fmtD(u.on)}</b> <span class="muted small">· ${esc(u.by)}</span><div class="${u.system?'muted small':''}" style="white-space:pre-line">${esc(u.text)}</div></div>`).join('')||'<div class="muted small" style="padding:8px 0">No updates yet.</div>'}</div></div>
+ <div class="row" style="margin-top:16px">${can&&me().role==='Admin'?`<button class="btn d" id="tdel">Delete task</button>`:''}<span class="sp"></span><button class="btn" id="cx">${can?'Cancel':'Close'}</button>${can?`<button class="btn p" id="tsv">Save</button>`:''}</div>`,true);
+ el.querySelector('#cx').onclick=close;
+ const dl=el.querySelector('#tdel');if(dl)dl.onclick=async()=>{if(dl.dataset.sure){if(await safe(api('DELETE','/api/tasks/'+id),'Task deleted'))closeM(el);}else{dl.dataset.sure=1;dl.textContent='Click again to delete';}};
+ const sv=el.querySelector('#tsv');if(sv)sv.onclick=async()=>{
+  const o={};el.querySelectorAll('[data-f]').forEach(i=>o[i.dataset.f]=i.value.trim());
+  if(o.tcd!==t.tcd&&t.tcd&&!o.tcdReason){if(!sv.dataset.warn){sv.dataset.warn=1;toast('Add a reason for changing the TCD (or click Save again to skip)',true);return;}}
+  if(await safe(api('PUT','/api/tasks/'+id,o),'Saved'))closeM(el);
+ };
+}
+function dailyUpdate(){
+ const ps=prioScope().filter(p=>canWrite(p.region)).map(p=>({...p,open:p.tasks.filter(t=>t.status!=='Done')})).filter(p=>p.open.length);
+ const n=ps.reduce((a,p)=>a+p.open.length,0);
+ const {el,close}=modal(`<div class="row"><h3 style="margin:0;flex:1">Today's update · ${fmtD(today())}</h3><span class="muted small">${n} open tasks · fill in only what changed today</span></div>
+ <div class="tbl" style="margin-top:12px;max-height:calc(100vh - 230px)"><table><thead><tr><th>Distributor / RA</th><th style="min-width:200px">Task</th><th>Latest update</th><th style="min-width:280px">Today's update</th><th>TCD</th><th>Done</th></tr></thead><tbody>
+ ${ps.map(p=>p.open.map((t,i)=>{const [l]=lastUpd(t);return `<tr data-id="${t.id}" data-tcd="${esc(t.tcd)}">
+  ${i===0?`<td rowspan="${p.open.length}" class="pc"><b>${esc(p.partner)}</b><div class="muted small">${esc(p.country)} · <span class="pr ${esc(p.priority)}">${esc(p.priority)}</span></div></td>`:''}
+  <td class="small">${esc(t.task)}${updToday(t)?'<div style="color:var(--ok)" class="small">✓ updated today</div>':''}</td>
+  <td class="small muted">${l?`<b>${fmtD(l.on)}</b><div class="clamp" style="-webkit-line-clamp:2;max-width:220px">${esc(l.text)}</div>`:'—'}</td>
+  <td><textarea data-u rows="2" style="width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:6px;font:inherit;resize:vertical" placeholder="Today's update"></textarea></td>
+  <td><input type="date" data-t value="${esc(t.tcd)}" style="padding:5px;border:1px solid var(--line);border-radius:6px"><input data-r placeholder="reason if changed" style="display:none;margin-top:4px;width:100%;padding:5px;border:1px solid var(--line);border-radius:6px;font-size:12px"></td>
+  <td style="text-align:center"><input type="checkbox" data-d></td></tr>`;}).join('')).join('')}
+ </tbody></table></div>
+ <div class="row" style="margin-top:14px"><span class="muted small" id="dcount">0 tasks changed</span><span class="sp"></span><button class="btn" id="cx">Cancel</button><button class="btn p" id="dsv">Save today's update</button></div>`,true);
+ const rows=()=>[...el.querySelectorAll('tr[data-id]')];
+ const collect=()=>rows().map(r=>{const tcd=r.querySelector('[data-t]').value;return {id:r.dataset.id,update:r.querySelector('[data-u]').value.trim(),tcd:tcd!==r.dataset.tcd?tcd:undefined,tcdReason:r.querySelector('[data-r]').value.trim(),status:r.querySelector('[data-d]').checked?'Done':undefined};}).filter(x=>x.update||x.tcd||x.status);
+ el.addEventListener('input',e=>{const r=e.target.closest('tr[data-id]');if(r){const ch=r.querySelector('[data-t]').value!==r.dataset.tcd;r.querySelector('[data-r]').style.display=ch?'block':'none';}el.querySelector('#dcount').textContent=collect().length+' tasks changed';});
+ el.addEventListener('change',()=>el.querySelector('#dcount').textContent=collect().length+' tasks changed');
+ el.querySelector('#cx').onclick=close;
+ el.querySelector('#dsv').onclick=async()=>{const items=collect();if(!items.length){toast('Nothing to save – type at least one update',true);return;}
+  try{const r=await api('POST','/api/tasks/daily',{items});toast(`Saved ${r.saved} task update${r.saved===1?'':'s'}`);await refresh();closeM(el);}catch(e){toast(e.message,true);}};
+}
+async function downloadXlsx(){
+ const reg=S.region==='ALL'?'ALL':S.region;
+ try{toast('Preparing Excel…');const r=await fetch('/api/priority/export.xlsx?region='+encodeURIComponent(reg),{credentials:'same-origin'});
+  if(!r.ok){let m='Could not create the Excel file';try{m=(await r.json()).error||m;}catch(e){}throw new Error(m);}
+  const cd=r.headers.get('Content-Disposition')||'';const nm=(/filename="([^"]+)"/.exec(cd)||[])[1]||'Task_Sheet.xlsx';
+  saveBlob(await r.blob(),nm);}catch(e){toast(e.message,true);}
+}
+
+/* ---------- sales data ---------- */
+let SV={view:'dashboard',f:{},biz:'ALL',cur:'USD',upload:false,q:'',sort:null,dir:-1,meta:null,data:null,key:''};
+const F={
+ v:x=>x===null||x===undefined||x===''?'':typeof x==='number'?x.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2}):esc(x),
+ g:x=>x==='New'?'<span class="chip teal">New</span>':typeof x==='number'?`<span style="color:${x>=0?'var(--ok)':'var(--bad)'}">${x>=0?'▲':'▼'} ${(Math.abs(x)*100).toFixed(1)}%</span>`:'',
+ p:x=>typeof x==='number'?(x*100).toFixed(1)+'%':'',
+ a:x=>typeof x==='number'?`<b style="color:${x>=1?'var(--ok)':x>=0.8?'#b9770e':x>=0.5?'#d68910':'var(--bad)'}">${(x*100).toFixed(1)}%</b>`:'',
+ s:x=>!x?'':`<span class="st ${/On \//.test(x)||/Growing|New/.test(x)?'Approved':/Close/.test(x)?'Submitted':/Behind|Declining/.test(x)?'Returned':/Critical|No billing/.test(x)?'Rejected':'Draft'}">${esc(x)}</span>`,
+ t:x=>esc(x)
+};
+const MNS=['Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec','Jan','Feb','Mar'];
+const upTo=P=>`${MNS[(P.ytdM||1)-1]} ${P.cur.slice(0,2)}${String(+P.cur.slice(2,4)+(P.ytdM>9?1:0)).padStart(2,'0')}`;
+async function salesView(v,m){
+ if(SV.who!==m.id){SV={view:'dashboard',f:{},biz:'ALL',cur:'USD',upload:false,q:'',sort:null,dir:-1,meta:null,data:null,key:'',who:m.id};}
+ if(!SV.meta){v.innerHTML='<div class="muted">Loading sales data…</div>';try{SV.meta=await api('GET','/api/sales/meta');}catch(e){if(v.isConnected)v.innerHTML=`<div class="card empty">${esc(e.message)}</div>`;return;}}
+ if(!v.isConnected)return;
+ const meta=SV.meta,P=meta.CMB;
+ if(!P&&meta.canUpload)SV.upload=true;
+ const views=meta.views.filter(([k])=>!(k==='mfg'&&m.role!=='Admin'));
+ const regLabel=S.region==='ALL'?(m.regions.length>1?'All regions':m.regions[0]):S.region;
+ v.innerHTML=`<div class="card" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px;margin-bottom:12px">
+  <div><b>${esc(regLabel)}</b>${P?`<div class="muted small">Data up to <b>${upTo(P)}</b> · YTD Apr–${MNS[P.ytdM-1]} · FY ${esc(P.y1)} to ${esc(P.cur)}</div>`:''}</div><span class="sp"></span>
+  ${P&&!SV.upload&&SV.view!=='dashboard'&&!m.steri?`<div class="row" style="gap:4px"><span class="muted small">Business</span>${[['ALL','All'],['I','International'],['S','Stericon']].map(([k,l])=>`<button class="btn sm ${SV.biz===k?'n':''}" data-bz="${k}">${l}</button>`).join('')}</div>
+  <div class="row" style="gap:4px"><span class="muted small">Currency</span>${[['USD','USD Lacs'],['INR','INR Cr']].map(([k,l])=>`<button class="btn sm ${SV.cur===k?'n':''}" data-cu="${k}">${l}</button>`).join('')}</div>`:''}
+  ${P&&!SV.upload&&SV.view==='dashboard'?`<div class="row" style="gap:4px"><span class="muted small">Currency</span>${[['USD','USD Lacs'],['INR','INR Cr']].map(([k,l])=>`<button class="btn sm ${SV.cur===k?'n':''}" data-cu="${k}">${l}</button>`).join('')}</div>`:''}
+  ${P&&!SV.upload?`<button class="btn" id="sxls">⬇ Download Excel</button>`:''}
+  ${meta.canUpload?`<button class="btn ${SV.upload?'p':''}" id="supl">${SV.upload?'← Back to analysis':'⬆ Monthly upload'}</button>`:''}
+ </div><div id="sbody"></div>`;
+ v.querySelectorAll('[data-bz]').forEach(b=>b.onclick=()=>{SV.biz=b.dataset.bz;SV.data=null;salesView(v,m);});
+ v.querySelectorAll('[data-cu]').forEach(b=>b.onclick=()=>{SV.cur=b.dataset.cu;SV.data=null;salesView(v,m);});
+ const xb=$('#sxls');if(xb)xb.onclick=downloadSalesXlsx;
+ if(!meta.canUpload)SV.upload=false;
+ const ub=$('#supl');if(ub)ub.onclick=()=>{SV.upload=!SV.upload;if(!SV.upload&&!P)SV.upload=true;salesView(v,m);};
+ const body=$('#sbody');
+ if(SV.upload){salesUploadView(body,v,m);return;}
+ if(!P){body.innerHTML='<div class="card empty">No sales data has been uploaded yet. The admin will upload it shortly.</div>';return;}
+ if(!views.some(([k])=>k===SV.view))SV.view='dashboard';
+ body.innerHTML=`<div class="row" style="gap:4px;margin-bottom:12px;flex-wrap:wrap">${views.map(([k,l])=>`<button class="btn sm ${SV.view===k?'p':''}" data-sv="${k}">${l}</button>`).join('')}</div><div id="stbl"><div class="muted">Calculating…</div></div>`;
+ body.querySelectorAll('[data-sv]').forEach(b=>b.onclick=()=>{SV.view=b.dataset.sv;SV.sort=null;SV.q='';SV.data=null;salesView(v,m);});
+ const fq=SV.view==='dashboard'?JSON.stringify(SV.f):'{}';const bz=SV.view==='dashboard'?'ALL':SV.biz;
+ const key=[SV.view,bz,SV.cur,S.region,fq].join('|');
+ if(SV.key!==key||!SV.data){try{SV.data=await api('GET',`/api/sales/view?view=${SV.view}&biz=${bz}&cur=${SV.cur}&region=${encodeURIComponent(S.region)}&f=${encodeURIComponent(fq)}`);SV.key=key;}catch(e){const sb=$('#stbl');if(sb)sb.innerHTML=`<div class="card empty">${esc(e.message)}</div>`;return;}}
+ if(!v.isConnected||!$('#stbl'))return;
+ if(SV.data.dashboard){renderDashboard(v,m);return;}
+ renderSalesTable();
+}
+function renderSalesTable(){
+ const t=SV.data,box=$('#stbl');if(!box)return;
+ if(t.empty){box.innerHTML='<div class="card empty">No data for this selection.</div>';return;}
+ const head=`<div class="row" style="margin-bottom:10px"><b style="font-size:15px">${esc(t.title)}</b><span class="muted small">· ${esc(t.unit||'')}${SV.biz!=='ALL'?' · '+(SV.biz==='I'?'International':'Stericon')+' only':''}</span><span class="sp"></span>${t.rows&&t.rows.length>8?`<input type="search" id="sq" placeholder="Search…" value="${esc(SV.q)}" style="padding:7px 10px;border:1px solid var(--line);border-radius:8px;min-width:220px">`:''}</div>${t.note?`<div class="muted small" style="margin:-4px 0 10px">${esc(t.note)}</div>`:''}`;
+ if(t.cards){box.innerHTML=head+`<div class="grid g3">${t.cards.map(c=>`<div class="card kpi"><div class="l" style="margin:0 0 4px">${esc(c.l)}</div><div class="n" style="font-size:24px">${c.f==='a'?F.a(c.v):F[c.f](c.v)}</div><div class="small muted" style="margin-top:4px">${esc(c.s||'')}${c.sv==null?'':c.sf?F[c.sf](c.sv):''}</div></div>`).join('')}</div>`;return;}
+ let rows=t.rows.slice();
+ const qq=SV.q.toLowerCase();if(qq)rows=rows.filter(r=>t.cols.filter(c=>c.f==='t').some(c=>String(r[c.k]||'').toLowerCase().includes(qq)));
+ if(SV.sort){const k=SV.sort,d=SV.dir;rows.sort((a,b)=>{const x=a[k],y=b[k];if(typeof x==='number'||typeof y==='number')return ((typeof x==='number'?x:-1e18)-(typeof y==='number'?y:-1e18))*d;return String(x||'').localeCompare(String(y||''))*d;});}
+ const cell=(c,r)=>`<td class="${c.f==='t'?'':'num'} ${c.hl?'hl':''}">${F[c.f](r[c.k])}</td>`;
+ box.innerHTML=head+`<div class="tbl" style="max-height:calc(100vh - 320px)"><table class="stbl"><thead><tr>${t.cols.map(c=>`<th data-k="${c.k}" class="${c.f==='t'?'':'num'} ${c.hl?'hl':''}" style="cursor:pointer">${esc(c.l)}${SV.sort===c.k?(SV.dir>0?' ▲':' ▼'):''}</th>`).join('')}</tr></thead>
+ <tbody>${t.total?`<tr class="tot">${t.cols.map(c=>cell(c,t.total)).join('')}</tr>`:''}${rows.map(r=>`<tr>${t.cols.map(c=>cell(c,r)).join('')}</tr>`).join('')||`<tr><td colspan="${t.cols.length}" class="empty">No rows.</td></tr>`}</tbody></table></div>
+ <div class="muted small" style="margin-top:6px">${rows.length} rows · click a column heading to sort</div>`;
+ box.querySelectorAll('th[data-k]').forEach(th=>th.onclick=()=>{const k=th.dataset.k;if(SV.sort===k)SV.dir=-SV.dir;else{SV.sort=k;SV.dir=t.cols.find(c=>c.k===k).f==='t'?1:-1;}renderSalesTable();});
+ const sq=$('#sq');if(sq)sq.oninput=()=>{SV.q=sq.value;const p=sq.selectionStart;renderSalesTable();const n=$('#sq');n.focus();n.setSelectionRange(p,p);};
+}
+async function downloadSalesXlsx(){
+ try{toast('Preparing Excel…');const r=await fetch(`/api/sales/export.xlsx?region=${encodeURIComponent(S.region)}&biz=${SV.view==='dashboard'?'ALL':SV.biz}&cur=${SV.cur}&f=${encodeURIComponent(JSON.stringify(SV.f))}`,{credentials:'same-origin'});
+  if(!r.ok){let mm='Could not create the Excel file';try{mm=(await r.json()).error||mm;}catch(e){}throw new Error(mm);}
+  const cd=r.headers.get('Content-Disposition')||'';saveBlob(await r.blob(),(/filename="([^"]+)"/.exec(cd)||[])[1]||'Sales.xlsx');}catch(e){toast(e.message,true);}
+}
+function salesUploadView(box,v,m){
+ const x=SV.meta.CMB;
+ box.innerHTML=`<div class="grid g2"><div class="card"><h2>Combined International + Stericon file</h2>
+  ${x?`<div class="small" style="line-height:1.7">Loaded: <b>${esc(x.file||'')}</b><br>${x.rows.toLocaleString('en-IN')} rows · FY ${esc(x.y1)} to ${esc(x.cur)} · <b>up to ${upTo(x)} (${x.ytdM} months)</b><br><span class="muted">Uploaded ${x.uploadedAt?fmtT(x.uploadedAt):''} by ${esc(x.by||'')}</span></div>`:'<div class="muted small">Not uploaded yet.</div>'}
+  <p class="muted small">Upload the <b>Combined International + Stericon Dashboard</b> workbook. The portal reads only its <b>Data</b> sheet and replaces the previous month's data.</p>
+  <label class="btn p" style="cursor:pointer">⬆ Upload combined file (.xlsx)<input type="file" id="upc" accept=".xlsx" style="display:none"></label>
+  <div id="upres" class="small" style="margin-top:10px"></div></div>
+  <div class="card"><h2>Monthly update – 3 steps</h2><ol class="small" style="line-height:1.9;margin:0;padding-left:18px">
+  <li>Add the new month's rows to the <b>Data</b> sheet of the combined workbook (same columns: Business, FY, Month, MonthNo, Type, Region, Country / State, Customer, BDM, Mfg Unit, Channel, Zone, Product Group, SKU, Qty Lacs, USD Lacs, INR Cr) and save.</li>
+  <li>Upload it here. The latest month is detected automatically – no setting to change.</li>
+  <li>Every region's login shows its own updated cut immediately. Check the "up to" month shown here.</li></ol>
+  <p class="small muted" style="margin-bottom:0">Regions are matched by the Region column. Rows whose region is not a portal region (e.g. India (Domestic), Europe, Far East) are visible to Admins only, unless you create a login for that region.</p></div></div>`;
+ $('#upc').onchange=async()=>{const f=$('#upc').files[0];if(!f)return;const res=$('#upres');
+  res.innerHTML='<span class="muted">Uploading and reading the file… this can take up to a minute.</span>';
+  try{const r=await fetch('/api/sales/upload',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/octet-stream','X-Requested-With':'aculife-ib','X-Filename':encodeURIComponent(f.name)},body:f});
+   let j=null;try{j=await r.json();}catch(e){}if(!r.ok)throw new Error((j&&j.error)||'Upload failed');
+   toast('Sales data updated');SV.meta=null;SV.data=null;SV.key='';SV.upload=false;salesView(v,m);}catch(e){res.innerHTML=`<span style="color:var(--bad)">${esc(e.message)}</span>`;}};
+}
+/* ---------- sales dashboard ---------- */
+F.n=x=>typeof x==='number'?String(x):'';F.x=x=>typeof x==='number'?x.toFixed(1)+'×':'';
+function tblHtml(t,maxH){
+ const cell=(c,r)=>`<td class="${c.f==='t'?'':'num'} ${c.hl?'hl':''}">${F[c.f](r[c.k])}</td>`;
+ return `<div class="tbl" style="${maxH?'max-height:'+maxH+'px':''}"><table class="stbl"><thead><tr>${t.cols.map(c=>`<th class="${c.f==='t'?'':'num'} ${c.hl?'hl':''}">${esc(c.l)}</th>`).join('')}</tr></thead>
+ <tbody>${t.total?`<tr class="tot">${t.cols.map(c=>cell(c,t.total)).join('')}</tr>`:''}${t.rows.map(r=>`<tr>${t.cols.map(c=>cell(c,r)).join('')}</tr>`).join('')||`<tr><td colspan="${t.cols.length}" class="empty">Nothing in this selection.</td></tr>`}</tbody></table></div>${t.note?`<div class="muted small" style="margin-top:4px">${esc(t.note)}</div>`:''}`;
+}
+function monthChart(t){
+ const rows=t.rows,W=760,H=220,pl=46,pb=26,pt=12,cw=(W-pl-10)/12;
+ const mx=Math.max(1,...rows.map(r=>Math.max(r.cy||0,r.bt||0,r.y3||0)));
+ const Y=v=>pt+(H-pt-pb)*(1-v/mx);
+ const ticks=[0,.25,.5,.75,1].map(f=>mx*f);
+ const line=(k,col,dash)=>`<polyline fill="none" stroke="${col}" stroke-width="2" ${dash?'stroke-dasharray="5 4"':''} points="${rows.map((r,i)=>`${pl+cw*i+cw/2},${Y(r[k]||0)}`).join(' ')}"/>`;
+ return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:${W}px;height:auto">
+  ${ticks.map(v=>`<line x1="${pl}" x2="${W-10}" y1="${Y(v)}" y2="${Y(v)}" stroke="#eef1f4"/><text x="${pl-6}" y="${Y(v)+4}" font-size="10" text-anchor="end" fill="#8a96a3">${v.toFixed(v<10?1:0)}</text>`).join('')}
+  ${rows.map((r,i)=>`<rect x="${pl+cw*i+cw*.18}" y="${Y(r.cy||0)}" width="${cw*.64}" height="${H-pb-Y(r.cy||0)}" fill="#0f8b8d" rx="2"><title>${r.k0}: ${F.v(r.cy||0)}</title></rect><text x="${pl+cw*i+cw/2}" y="${H-8}" font-size="10.5" text-anchor="middle" fill="#5f6b7a">${r.k0}</text>`).join('')}
+  ${line('bt','#d68910',1)}${line('y3','#0b2a4a')}
+ </svg><div class="row small muted" style="gap:14px"><span><span style="display:inline-block;width:10px;height:10px;background:#0f8b8d;border-radius:2px"></span> Current FY actual</span><span><span style="display:inline-block;width:14px;border-top:2px dashed #d68910"></span> Basic target</span><span><span style="display:inline-block;width:14px;border-top:2px solid #0b2a4a"></span> Last FY</span></div>`;
+}
+function renderDashboard(v,m){
+ const d=SV.data,box=$('#stbl');if(!box)return;
+ const nsel=Object.values(SV.f).reduce((a,x)=>a+(x&&x.length?1:0),0);
+ box.innerHTML=`<div class="card" style="padding:12px 14px;margin-bottom:14px"><div class="row" style="gap:8px;flex-wrap:wrap">
+  <b class="small" style="margin-right:4px">Filters</b>${d.options.map(o=>`<div class="ms" data-k="${o.k}"><button class="btn sm ${o.sel.length?'p':''}" data-ms="${o.k}">${esc(o.l)}: ${o.sel.length?(o.sel.length===1?esc(o.sel[0].length>18?o.sel[0].slice(0,18)+'…':o.sel[0]):o.sel.length+' selected'):'All'} ▾</button></div>`).join('')}
+  ${nsel?`<button class="btn sm d" id="fclr">✕ Clear all</button>`:''}<span class="sp"></span><span class="muted small">${d.count.toLocaleString('en-IN')} rows in selection · ${esc(d.unit)}</span></div></div>
+ <h2>1. Headline KPIs</h2>${tblHtml(d.kpi)}
+ <h2 style="margin-top:20px">2. FY target gap</h2><div class="grid" style="grid-template-columns:repeat(5,1fr);gap:10px">${d.gap.map(g=>`<div class="card" style="padding:12px"><div class="muted small">${esc(g.l)}</div><div style="font-size:19px;font-weight:700;color:var(--navy);margin-top:3px">${g.f==='a'?F.a(g.v):F[g.f](g.v)}</div></div>`).join('')}</div>
+ <h2 style="margin-top:20px">3. Monthly trend vs target</h2><div class="card">${monthChart(d.monthly)}</div><div style="margin-top:10px">${tblHtml(d.monthly)}</div>
+ ${d.sections.map((s,i)=>`<h2 style="margin-top:22px">${i+4}. ${esc(s.title)}</h2>${tblHtml(s,420)}`).join('')}`;
+ box.querySelectorAll('[data-ms]').forEach(b=>b.onclick=e=>{e.stopPropagation();openMulti(b.dataset.ms,SV,()=>salesView(v,m));});
+ const fc=$('#fclr');if(fc)fc.onclick=()=>{SV.f={};SV.data=null;salesView(v,m);};
+}
+function openMulti(k,st,rerun){
+ document.querySelectorAll('.ms-pop').forEach(x=>x.remove());
+ const o=st.data.options.find(x=>x.k===k);if(!o)return;
+ const wrap=document.querySelector(`.ms[data-k="${k}"]`);const sel=new Set(o.sel);
+ const pop=document.createElement('div');pop.className='ms-pop';
+ pop.innerHTML=`<input type="search" placeholder="Search ${esc(o.l)}…" class="ms-q"><div class="ms-list"></div><div class="row" style="margin-top:8px"><button class="btn sm" data-a="none">Clear</button><span class="sp"></span><button class="btn sm" data-a="x">Cancel</button><button class="btn sm p" data-a="ok">Apply</button></div>`;
+ wrap.appendChild(pop);
+ const list=pop.querySelector('.ms-list'),q=pop.querySelector('.ms-q');
+ const draw=()=>{const qq=q.value.toLowerCase();const opts=o.opts.filter(x=>!qq||x.toLowerCase().includes(qq));
+  list.innerHTML=opts.slice(0,400).map(x=>`<label><input type="checkbox" value="${esc(x)}" ${sel.has(x)?'checked':''}> ${esc(x)}</label>`).join('')+(opts.length>400?`<div class="muted small">…${opts.length-400} more – type to search</div>`:'')+(!opts.length?'<div class="muted small">No match</div>':'');
+  list.querySelectorAll('input').forEach(i=>i.onchange=()=>{i.checked?sel.add(i.value):sel.delete(i.value);});};
+ q.oninput=draw;draw();q.focus();
+ pop.addEventListener('click',e=>e.stopPropagation());
+ const close=()=>{pop.remove();document.removeEventListener('click',close);};
+ setTimeout(()=>document.addEventListener('click',close),0);
+ pop.querySelector('[data-a=x]').onclick=close;
+ pop.querySelector('[data-a=none]').onclick=()=>{sel.clear();draw();};
+ pop.querySelector('[data-a=ok]').onclick=()=>{close();if(sel.size)st.f[k]=[...sel];else delete st.f[k];st.data=null;rerun();};
+}
+
+/* ---------- PRT – regulatory ---------- */
+let PV={view:'dashboard',f:{},q:'',meta:null,data:null,key:'',upload:false,who:null};
+F.d=x=>{if(!x)return '';const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(x);return m?`${m[3]}-${m[2]}-${m[1]}`:esc(x);};
+F.tl=x=>x?`<div class="clamp" style="max-width:360px;-webkit-line-clamp:2;font-size:12px">${esc(x)}</div>`:'';
+F.s2=x=>{const u=String(x||'').toUpperCase();const c=u==='APPROVED'||u==='UNDER RENEWAL'?'Approved':u==='MOH'?'Submitted':u==='WITH DISTRIBUTOR'?'L1':u==='PLAN'?'Draft':u==='ON HOLD'?'Returned':'Rejected';return x?`<span class="st ${c}">${esc(x)}</span>`:'';};
+F.c=x=>x?`<span class="mx mx-${x==='·'?'o':x}">${x}</span>`:'';
+const PRT_MN=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+async function prtView(v,m){
+ if(PV.who!==m.id){PV={view:'dashboard',f:{},q:'',meta:null,data:null,key:'',upload:false,who:m.id};}
+ if(!PV.meta){v.innerHTML='<div class="muted">Loading PRT data…</div>';try{PV.meta=await api('GET','/api/prt/meta');}catch(e){if(v.isConnected)v.innerHTML=`<div class="card empty">${esc(e.message)}</div>`;return;}}
+ if(!v.isConnected)return;
+ const meta=PV.meta,P=meta.PRT;if(!meta.canUpload)PV.upload=false;if(!P&&meta.canUpload)PV.upload=true;
+ const regLabel=S.region==='ALL'?(m.regions.length>1?'All regions':m.regions[0]):S.region;
+ v.innerHTML=`<div class="card" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px;margin-bottom:12px">
+  <div><b>${esc(regLabel)}</b>${P?`<div class="muted small">PRT regulatory · updated ${P.uploadedAt?fmtT(P.uploadedAt):''}</div>`:''}</div><span class="sp"></span>
+  ${P&&!PV.upload?`<button class="btn" id="pxls">⬇ Download Excel</button>`:''}
+  ${meta.canUpload?`<button class="btn ${PV.upload?'p':''}" id="pupl">${PV.upload?'← Back to analysis':'⬆ Monthly upload'}</button>`:''}
+ </div><div id="pbody"></div>`;
+ const xb=$('#pxls');if(xb)xb.onclick=async()=>{try{toast('Preparing Excel…');const r=await fetch(`/api/prt/export.xlsx?region=${encodeURIComponent(S.region)}&f=${encodeURIComponent(JSON.stringify(PV.f))}`,{credentials:'same-origin'});
+  if(!r.ok){let mm='Could not create the Excel file';try{mm=(await r.json()).error||mm;}catch(e){}throw new Error(mm);}const cd=r.headers.get('Content-Disposition')||'';saveBlob(await r.blob(),(/filename="([^"]+)"/.exec(cd)||[])[1]||'PRT.xlsx');}catch(e){toast(e.message,true);}};
+ const ub=$('#pupl');if(ub)ub.onclick=()=>{PV.upload=!PV.upload;if(!PV.upload&&!P)PV.upload=true;prtView(v,m);};
+ const body=$('#pbody');
+ if(PV.upload){prtUploadView(body,v,m);return;}
+ if(!P){body.innerHTML='<div class="card empty">No PRT data has been uploaded yet. The admin will upload it shortly.</div>';return;}
+ const views=meta.views;if(!views.some(([k])=>k===PV.view))PV.view='dashboard';
+ const nsel=Object.values(PV.f).reduce((a,x)=>a+(x&&x.length?1:0),0);
+ body.innerHTML=`<div class="row" style="gap:4px;margin-bottom:12px;flex-wrap:wrap">${views.map(([k,l])=>`<button class="btn sm ${PV.view===k?'p':''}" data-pv="${k}">${l}</button>`).join('')}</div>
+  ${PV.view!=='dashboard'&&nsel?`<div class="banner" style="padding:7px 12px">Dashboard filters are applied here too (${nsel}). <a href="#" id="pclr">Clear filters</a></div>`:''}<div id="ptbl"><div class="muted">Calculating…</div></div>`;
+ body.querySelectorAll('[data-pv]').forEach(b=>b.onclick=()=>{PV.view=b.dataset.pv;PV.data=null;PV.q='';prtView(v,m);});
+ const pc=$('#pclr');if(pc)pc.onclick=e=>{e.preventDefault();PV.f={};PV.data=null;prtView(v,m);};
+ const fq=JSON.stringify(PV.f);const key=[PV.view,S.region,fq,PV.q].join('|');
+ if(PV.key!==key||!PV.data){try{PV.data=await api('GET',`/api/prt/view?view=${PV.view}&region=${encodeURIComponent(S.region)}&f=${encodeURIComponent(fq)}&q=${encodeURIComponent(PV.q)}`);PV.key=key;}catch(e){const b=$('#ptbl');if(b)b.innerHTML=`<div class="card empty">${esc(e.message)}</div>`;return;}}
+ const box=$('#ptbl');if(!v.isConnected||!box)return;
+ const d=PV.data;if(d.empty){box.innerHTML='<div class="card empty">No data for this selection.</div>';return;}
+ if(d.dashboard){
+  box.innerHTML=`<div class="card" style="padding:12px 14px;margin-bottom:14px"><div class="row" style="gap:8px;flex-wrap:wrap">
+   <b class="small" style="margin-right:4px">Filters</b>${d.options.map(o=>`<div class="ms" data-k="${o.k}"><button class="btn sm ${o.sel.length?'p':''}" data-ms="${o.k}">${esc(o.l)}: ${o.sel.length?(o.sel.length===1?esc(o.sel[0].length>18?o.sel[0].slice(0,18)+'…':o.sel[0]):o.sel.length+' selected'):'All'} ▾</button></div>`).join('')}
+   ${nsel?`<button class="btn sm d" id="fclr">✕ Clear all</button>`:''}<span class="sp"></span><span class="muted small">${esc(d.unit)}</span></div></div>
+   <div class="grid g4" style="gap:10px">${d.cards.map(c=>`<div class="card" style="padding:14px"><div class="muted small">${esc(c.l)}</div><div style="font-size:22px;font-weight:700;color:var(--navy);margin-top:3px">${F[c.f](c.v)}</div><div class="small muted" style="margin-top:3px">${esc(c.s||'')}${c.sv==null?'':F[c.sf||'t'](c.sv)}</div></div>`).join('')}</div>
+   ${d.sections.map((s,i)=>`<h2 style="margin-top:22px">${i+1}. ${esc(s.title)}</h2>${tblHtml(s,440)}`).join('')}`;
+  box.querySelectorAll('[data-ms]').forEach(b=>b.onclick=e=>{e.stopPropagation();openMulti(b.dataset.ms,PV,()=>prtView(v,m));});
+  const fc=$('#fclr');if(fc)fc.onclick=()=>{PV.f={};PV.data=null;prtView(v,m);};
+  return;
+ }
+ box.innerHTML=`<div class="row" style="margin-bottom:10px"><b style="font-size:15px">${esc(d.title)}</b><span class="muted small">· ${esc(d.unit||'')}</span><span class="sp"></span>${d.serverSearch||d.rows.length>10?`<input type="search" id="pq" placeholder="Search…" value="${esc(PV.q)}" style="padding:7px 10px;border:1px solid var(--line);border-radius:8px;min-width:240px">`:''}</div>
+  ${d.note?`<div class="muted small" style="margin:-4px 0 10px">${esc(d.note)}</div>`:''}<div id="ptt">${tblHtml(PV.q&&!d.serverSearch?{...d,rows:d.rows.filter(r=>d.cols.filter(c=>c.f==='t').some(c=>String(r[c.k]||'').toLowerCase().includes(PV.q.toLowerCase())))}:d,560)}</div>
+  ${d.extra?`<h2 style="margin-top:22px">${esc(d.extra.title)}</h2>${tblHtml(d.extra,420)}`:''}`;
+ if(d.pre)box.insertAdjacentHTML('afterbegin',`<h2>${esc(d.pre.title)}</h2>${tblHtml(d.pre)}<div style="height:16px"></div>`);
+ const q=$('#pq');let tm;if(q)q.oninput=()=>{clearTimeout(tm);tm=setTimeout(()=>{PV.q=q.value;if(d.serverSearch){prtView(v,m).then(()=>{const n=$('#pq');if(n){n.focus();n.setSelectionRange(n.value.length,n.value.length);}});}else{const tt=$('#ptt');const qq=PV.q.toLowerCase();tt.innerHTML=tblHtml({...d,rows:d.rows.filter(r=>d.cols.filter(c=>c.f==='t').some(c=>String(r[c.k]||'').toLowerCase().includes(qq)))},560);}},d.serverSearch?350:150);};
+}
+function prtUploadView(box,v,m){
+ const x=PV.meta.PRT;
+ box.innerHTML=`<div class="grid g2"><div class="card"><h2>PRT file</h2>
+  ${x?`<div class="small" style="line-height:1.7">Loaded: <b>${esc(x.file||'')}</b><br>${x.registrations.toLocaleString('en-IN')} registrations · ${x.countries} countries · ${(x.products||0).toLocaleString('en-IN')} SKUs<br><span class="muted">Uploaded ${x.uploadedAt?fmtT(x.uploadedAt):''} by ${esc(x.by||'')}</span></div>`:'<div class="muted small">Not uploaded yet.</div>'}
+  <p class="muted small">Upload the <b>PRT_VS_BUSINESS</b> workbook. The portal reads its <b>PRT</b> sheet (plus <b>Products</b> for product / therapy and <b>PRT + BUSINESS</b> for the priority flag) and replaces the previous data.</p>
+  <label class="btn p" style="cursor:pointer">⬆ Upload PRT file (.xlsx)<input type="file" id="upp" accept=".xlsx" style="display:none"></label>
+  <div id="upr" class="small" style="margin-top:10px"></div></div>
+  <div class="card"><h2>Monthly update – 3 steps</h2><ol class="small" style="line-height:1.9;margin:0;padding-left:18px">
+  <li>Refresh the <b>PRT</b> sheet in your workbook from the tracker as you do today (same columns), and save.</li>
+  <li>Upload the workbook here. Each PRT ID is counted once; renewals, expiries and MOH ageing are worked out against today's date.</li>
+  <li>Every region's login shows its own updated PRT dashboard immediately.</li></ol>
+  <p class="small muted" style="margin-bottom:0">Region is taken from the <b>Country:Region</b> column (or the country's region in Regions & Countries).</p></div></div>`;
+ $('#upp').onchange=async()=>{const f=$('#upp').files[0];if(!f)return;const res=$('#upr');
+  res.innerHTML='<span class="muted">Uploading and reading the file… this can take up to a minute for a large file.</span>';
+  try{const r=await fetch('/api/prt/upload',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/octet-stream','X-Requested-With':'aculife-ib','X-Filename':encodeURIComponent(f.name)},body:f});
+   let j=null;try{j=await r.json();}catch(e){}if(!r.ok)throw new Error((j&&j.error)||'Upload failed');
+   toast('PRT data updated');PV.meta=null;PV.data=null;PV.key='';PV.upload=false;prtView(v,m);}catch(e){res.innerHTML=`<span style="color:var(--bad)">${esc(e.message)}</span>`;}};
+}
+
+/* ---------- price approval ---------- */
+/* ---------- Field Work (field visit / meeting log) ---------- */
+let FW={rows:null,f:{},data:null,who:null,loading:false};
+const FWT=()=>window.FieldWork;
+async function fwLoad(){FW.loading=true;try{FW.rows=await api('GET','/api/fieldwork');}catch(e){toast(e.message,true);FW.rows=FW.rows||[];}FW.loading=false;}
+function fwView(v,m){
+ if(FW.who!==m.id){FW={rows:null,f:{},data:null,who:m.id,loading:false};}
+ if(!FWT()){v.innerHTML='<div class="card">Field Work could not load (fieldwork-engine.js missing). Please upload public/fieldwork-engine.js.</div>';return;}
+ if(!FW.rows){v.innerHTML='<div class="card muted">Loading field work…</div>';if(!FW.loading)fwLoad().then(()=>{if(v.isConnected)fwView(v,m);});return;}
+ const E=FWT();const admin=m.role==='Admin';const multi=m.regions.length>1;
+ const scoped=FW.rows.filter(r=>inScope(r.region));
+ const rows=E.sortRows(E.filter(scoped,FW.f));
+ FW.data={options:E.options(scoped,FW.f,multi)};
+ const sm=E.summary(rows);
+ const nsel=Object.entries(FW.f).filter(([k,x])=>Array.isArray(x)?x.length:!!x).length;
+ const canEdit=r=>admin||r.createdBy===m.id;
+ const card=(l,val,sub)=>`<div class="card" style="padding:12px 14px"><div class="muted small">${l}</div><div style="font-size:22px;font-weight:700;color:var(--navy);margin-top:2px">${val}</div>${sub?`<div class="muted small">${sub}</div>`:''}</div>`;
+ const cut=(t,n)=>{t=String(t||'');return t.length>n?esc(t.slice(0,n))+'…':esc(t);};
+ const tcdCell=r=>{if(!r.tcd)return '';const st=E.tcdStatus(r);return `<span style="${st==='TCD passed'?'color:var(--bad);font-weight:600':st==='TCD within 7 days'?'color:#b9770e;font-weight:600':''}">${fmtD(r.tcd)}</span>`;};
+ v.innerHTML=`
+ <div class="row" style="gap:8px;margin-bottom:12px;flex-wrap:wrap">
+  <button class="btn p" id="fwNew">＋ New meeting</button>
+  <button class="btn" id="fwXls">⬇ Download Excel</button>
+  <button class="btn" id="fwMail">📋 Copy for email / Word</button>
+  <span class="sp"></span><span class="muted small">Entries are kept in the Field Work Report format. Excel downloads what is filtered below.${admin?' Meetings you enter as admin are 🔒 admin-only.':''}</span>
+ </div>
+ <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px">
+  ${card('Meetings',sm.meetings.toLocaleString('en-IN'))}${card('Field days',sm.days)}${card('Countries',sm.countries)}${card('Partners met',sm.partners)}
+  ${card('Action points – TCD passed',`<span style="color:${sm.overdue?'var(--bad)':'inherit'}">${sm.overdue}</span>`)}${card('TCD within 7 days',sm.due7)}
+ </div>
+ <div class="card" style="padding:12px 14px;margin-bottom:12px"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
+  <b class="small" style="margin-right:2px">Filters</b>
+  <span class="small muted">Date</span><input type="date" id="fwFrom" class="btn sm" value="${esc(FW.f.from||'')}" style="padding:3px 6px"><span class="small muted">to</span><input type="date" id="fwTo" class="btn sm" value="${esc(FW.f.to||'')}" style="padding:3px 6px">
+  ${FW.data.options.map(o=>`<div class="ms" data-k="${o.k}"><button class="btn sm ${o.sel.length?'p':''}" data-ms="${o.k}">${esc(o.l)}: ${o.sel.length?(o.sel.length===1?esc(o.sel[0].length>18?o.sel[0].slice(0,18)+'…':o.sel[0]):o.sel.length+' selected'):'All'} ▾</button></div>`).join('')}
+  <input type="search" id="fwQ" class="btn sm" placeholder="Search text…" value="${esc(FW.f.q||'')}" style="min-width:160px;text-align:left">
+  ${nsel?`<button class="btn sm d" id="fwClr">✕ Clear all</button>`:''}
+  <span class="sp"></span><span class="muted small">${rows.length} of ${scoped.length} entries</span>
+ </div></div>
+ <div class="tbl" style="max-height:62vh"><table><thead><tr>
+  <th>Country</th><th>Date</th><th>Day</th><th>Meeting Count</th><th>Time</th><th>Partner/Distributor/RA/MOH/Hospital/Pharmacy</th><th>Meeting attendees</th><th>Meeting Objective</th><th>Discussion</th><th>Action Points</th><th>TCD</th>${multi?'<th>Region</th>':''}<th>Entered by</th><th></th>
+ </tr></thead><tbody>
+ ${rows.map(r=>`<tr class="click" data-fw="${esc(r.id)}">
+  <td><b>${esc(r.country)}</b>${r.adminOnly&&admin?'<div><span class="chip" style="font-size:10.5px;background:#fdebd0;color:#9a5b00" title="Entered by admin – not visible to region users">🔒 Admin only</span></div>':''}</td><td style="white-space:nowrap">${fmtD(r.date)}</td><td>${esc(E.dayOf(r.date))}</td><td style="text-align:center">${esc(r.meetingNo||'')}</td><td>${esc(r.time||'')}</td>
+  <td>${esc(r.partner||'')}${r.type?` <span class="chip" style="font-size:11px">${esc(r.type)}</span>`:''}</td><td>${cut(r.attendees,60)}</td><td>${cut(r.objective,80)}</td><td style="min-width:220px">${cut(r.discussion,140)}</td><td style="min-width:160px">${cut(r.actions,110)}</td>
+  <td style="white-space:nowrap">${tcdCell(r)}</td>${multi?`<td class="small">${esc(r.region)}</td>`:''}<td class="small">${esc(r.createdBy||'')}</td>
+  <td style="white-space:nowrap">${canEdit(r)?`<button class="btn sm" data-fwe="${esc(r.id)}">Edit</button>`:''}</td></tr>`).join('')}
+ ${!rows.length?`<tr><td colspan="${multi?14:13}" class="muted" style="text-align:center;padding:30px">${scoped.length?'No entries match the filters.':'No field work entered yet – click “New meeting” to add the first one.'}</td></tr>`:''}
+ </tbody></table></div>`;
+ const rerun=()=>fwView(v,m);
+ v.querySelectorAll('[data-ms]').forEach(b=>b.onclick=e=>{e.stopPropagation();openMulti(b.dataset.ms,FW,rerun);});
+ const setF=(k,val)=>{if(val)FW.f[k]=val;else delete FW.f[k];rerun();};
+ $('#fwFrom').onchange=e=>setF('from',e.target.value);$('#fwTo').onchange=e=>setF('to',e.target.value);
+ let qt;$('#fwQ').oninput=e=>{clearTimeout(qt);const val=e.target.value;qt=setTimeout(()=>{setF('q',val.trim());const q=$('#fwQ');if(q){q.focus();q.setSelectionRange(q.value.length,q.value.length);}},450);};
+ const c=$('#fwClr');if(c)c.onclick=()=>{FW.f={};rerun();};
+ $('#fwNew').onclick=()=>fwForm(null,m,v);
+ $('#fwXls').onclick=()=>fwDownload();
+ $('#fwMail').onclick=()=>fwEmail(rows,m);
+ v.querySelectorAll('[data-fwe]').forEach(b=>b.onclick=e=>{e.stopPropagation();fwForm(FW.rows.find(x=>x.id===b.dataset.fwe),m,v);});
+ v.querySelectorAll('[data-fw]').forEach(tr=>tr.onclick=()=>fwShow(FW.rows.find(x=>x.id===tr.dataset.fw),m,v));
+}
+async function fwDownload(){
+ const reg=S.region==='ALL'?'ALL':S.region;const f={...FW.f};
+ try{toast('Preparing Excel…');const r=await fetch('/api/fieldwork/export.xlsx?region='+encodeURIComponent(reg)+'&f='+encodeURIComponent(JSON.stringify(f)),{credentials:'same-origin'});
+  if(!r.ok){let mm='Could not create the Excel file';try{mm=(await r.json()).error||mm;}catch(e){}throw new Error(mm);}
+  const cd=r.headers.get('Content-Disposition')||'';saveBlob(await r.blob(),(/filename="([^"]+)"/.exec(cd)||[])[1]||'Field_Work.xlsx');}catch(e){toast(e.message,true);}
+}
+function fwShow(r,m,v){
+ if(!r)return;const E=FWT();const admin=m.role==='Admin';
+ const line=(l,t)=>`<div style="margin-bottom:10px"><div class="muted small">${l}</div><div style="white-space:pre-wrap">${esc(t||'—')}</div></div>`;
+ const {el,close}=modal(`<h2 style="margin-top:0">${esc(r.country)} · ${fmtD(r.date)} (${esc(E.dayOf(r.date))}) · Meeting ${esc(r.meetingNo||'')}</h2>
+  <div class="muted small" style="margin-bottom:12px">${esc(r.time||'')} · entered by ${esc(r.createdBy||'')}${r.region?' · '+esc(r.region):''}${r.adminOnly&&admin?' · 🔒 admin only':''}</div>
+  ${line('Partner/Distributor/RA/MOH/Hospital/Pharmacy',E.metWith(r))}${line('Meeting attendees',r.attendees)}${line('Meeting Objective',r.objective)}${line('Discussion',r.discussion)}${line('Action Points',r.actions)}${line('TCD',fmtD(r.tcd))}
+  <div class="row" style="margin-top:14px">${admin||r.createdBy===m.id?'<button class="btn" id="fwE">Edit</button>':''}<span class="sp"></span><button class="btn" id="fwC">Close</button></div>`,true);
+ el.querySelector('#fwC').onclick=close;const e=el.querySelector('#fwE');if(e)e.onclick=()=>{el.remove();modalOpen=false;fwForm(r,m,v);};
+}
+function fwForm(r,m,v,keep){
+ const E=FWT();const edit=!!r;const d=r||keep||{};
+ const nextNo=(country,date)=>{const n=(FW.rows||[]).filter(x=>x.date===date&&x.createdBy===m.id&&(!r||x.id!==r.id)).length;return n+1;};
+ const dt=d.date||today();
+ const {el,close}=modal(`<h2 style="margin-top:0">${edit?'Edit meeting':'New meeting'}</h2>${m.role==='Admin'&&(!edit||d.adminOnly)?'<p class="muted small" style="margin-top:-6px">🔒 Entered by admin – visible to admins only, not to region users.</p>':''}
+ <div class="grid" style="grid-template-columns:repeat(4,1fr);gap:10px">
+  <label class="f" style="grid-column:span 2">Country *<select id="fCountry"><option value="">Select…</option>${countryOptions(d.country,true)}</select></label>
+  <label class="f">Date *<input type="date" id="fDate" value="${esc(dt)}"></label>
+  <label class="f">Day<input id="fDay" value="${esc(E.dayOf(dt))}" readonly style="background:#f4f6f9"></label>
+  <label class="f">Meeting Count<input type="number" min="1" max="99" id="fNo" value="${esc(edit?d.meetingNo:(keep?keep.meetingNo:nextNo(d.country,dt)))}"></label>
+  <label class="f">Time<input type="time" id="fTime" value="${esc(edit?d.time||'':'')}"></label>
+  <label class="f">Met with (type)<select id="fType"><option value="">Select…</option>${E.TYPES.map(t=>`<option ${t===(edit?d.type:'')?'selected':''}>${t}</option>`).join('')}</select></label>
+  <label class="f">Partner / organisation name<input id="fPartner" list="fwPartners" value="${esc(edit?d.partner||'':'')}" placeholder="e.g. ABC Pharma / MOH Kenya"><datalist id="fwPartners"></datalist></label>
+  <label class="f" style="grid-column:span 4">Meeting attendees<input id="fAtt" value="${esc(edit?d.attendees||'':'')}" placeholder="Names and designations"></label>
+  <label class="f" style="grid-column:span 4">Meeting Objective<textarea id="fObj" rows="2">${esc(edit?d.objective||'':'')}</textarea></label>
+  <label class="f" style="grid-column:span 4">Discussion<textarea id="fDisc" rows="5">${esc(edit?d.discussion||'':'')}</textarea></label>
+  <label class="f" style="grid-column:span 3">Action Points<textarea id="fAct" rows="3">${esc(edit?d.actions||'':'')}</textarea></label>
+  <label class="f">TCD<input type="date" id="fTcd" value="${esc(edit?d.tcd||'':'')}"></label>
+ </div>
+ <div class="row" style="margin-top:16px;gap:8px">${edit?'<button class="btn d" id="fDel">Delete</button>':''}<span class="sp"></span><button class="btn" id="fCx">Cancel</button>${edit?'':'<button class="btn" id="fSaveAdd">Save & add next meeting</button>'}<button class="btn p" id="fSave">Save</button></div>`,true);
+ const g=id=>el.querySelector('#'+id);
+ const fillPartners=()=>{const c=g('fCountry').value;const names=new Set();(S.prio||[]).forEach(p=>{const x=p.data();if(!c||x.country===c)names.add(x.partner);});(FW.rows||[]).forEach(x=>{if(x.partner&&(!c||x.country===c))names.add(x.partner);});g('fwPartners').innerHTML=[...names].filter(Boolean).sort().map(n=>`<option value="${esc(n)}">`).join('');};
+ fillPartners();g('fCountry').onchange=fillPartners;
+ g('fDate').onchange=()=>{g('fDay').value=E.dayOf(g('fDate').value);if(!edit)g('fNo').value=nextNo(g('fCountry').value,g('fDate').value);};
+ g('fCx').onclick=close;
+ const body=()=>({country:g('fCountry').value,date:g('fDate').value,meetingNo:g('fNo').value,time:g('fTime').value,type:g('fType').value,partner:g('fPartner').value,attendees:g('fAtt').value,objective:g('fObj').value,discussion:g('fDisc').value,actions:g('fAct').value,tcd:g('fTcd').value});
+ const save=async again=>{const b=body();if(!b.country||!b.date){toast('Select the country and date',true);return;}if(!b.partner&&!b.type){toast('Enter who you met',true);return;}
+  try{if(edit)await api('PUT','/api/fieldwork/'+r.id,b);else await api('POST','/api/fieldwork',b);toast(edit?'Meeting updated':'Meeting saved');await fwLoad();el.remove();modalOpen=false;
+   if(again)fwForm(null,m,v,{country:b.country,date:b.date,meetingNo:(+b.meetingNo||1)+1});else render();}catch(e){toast(e.message,true);}};
+ g('fSave').onclick=()=>save(false);const sa=g('fSaveAdd');if(sa)sa.onclick=()=>save(true);
+ const del=g('fDel');if(del)del.onclick=async()=>{if(!confirm('Delete this meeting entry? This cannot be undone.'))return;try{await api('DELETE','/api/fieldwork/'+r.id);toast('Deleted');await fwLoad();close();}catch(e){toast(e.message,true);}};
+}
+
+// Running report for email / Word: formatted table that pastes cleanly into Outlook, Gmail and Word.
+function fwReportHtml(rows,m){
+ const E=FWT();const multi=m.regions.length>1;
+ const asc=rows.slice().sort((a,b)=>String(a.date).localeCompare(String(b.date))||String(a.country).localeCompare(String(b.country))||(a.meetingNo||0)-(b.meetingNo||0)||String(a.time).localeCompare(String(b.time)));
+ const scope=S.region!=='ALL'?S.region:multi?'All regions':(m.regions[0]||'');
+ const ft=E.filterText(FW.f,multi);
+ const dates=asc.map(r=>r.date).filter(Boolean);const period=dates.length?`${fmtD(dates[0])} to ${fmtD(dates[dates.length-1])}`:'';
+ const td='border:1px solid #9aa5b1;padding:5px 7px;vertical-align:top;font-family:Calibri,Arial,sans-serif;font-size:10pt;';
+ const th=td+'background:#0b2a4a;color:#ffffff;font-weight:bold;text-align:center;';
+ const nl=t=>esc(t||'').replace(/\n/g,'<br>');
+ const heads=['Country','Date','Day','Meeting Count','Time','Partner/Distributor/RA/MOH/Hospital/Pharmacy','Meeting attendees','Meeting Objective','Discussion','Action Points','TCD'];
+ if(multi)heads.push('Region','Entered by');
+ const sm=E.summary(asc);
+ return `<div style="font-family:Calibri,Arial,sans-serif;font-size:11pt;color:#1b2430">
+ <p style="margin:0 0 4px 0;font-size:13pt;font-weight:bold;color:#0b2a4a">Field Work Report – ${esc(scope)}${period?' – '+esc(period):''}</p>
+ <p style="margin:0 0 8px 0;font-size:10pt;color:#555">${sm.meetings} meeting${sm.meetings===1?'':'s'} · ${sm.days} field day${sm.days===1?'':'s'} · ${sm.countries} countr${sm.countries===1?'y':'ies'} · ${sm.partners} partners met${ft?' · '+esc(ft):''}</p>
+ <table cellspacing="0" cellpadding="0" style="border-collapse:collapse;border:1px solid #9aa5b1">
+ <thead><tr>${heads.map(h=>{const w={'Partner/Distributor/RA/MOH/Hospital/Pharmacy':170,'Meeting attendees':120,'Meeting Objective':150,'Discussion':280,'Action Points':190}[h];return `<th style="${th}${w?`min-width:${w}px;width:${w}px;`:''}"${w?` width="${w}"`:''}>${esc(h)}</th>`;}).join('')}</tr></thead>
+ <tbody>${asc.map((r,i)=>{const bg=i%2?'background:#f6f8fa;':'';const late=r.tcd&&E.tcdStatus(r)==='TCD passed';
+  return `<tr><td style="${td}${bg}"><b>${esc(r.country)}</b></td><td style="${td}${bg}white-space:nowrap">${fmtD(r.date)}</td><td style="${td}${bg}">${esc(E.dayOf(r.date))}</td><td style="${td}${bg}text-align:center">${esc(r.meetingNo||'')}</td><td style="${td}${bg}">${esc(r.time||'')}</td>
+  <td style="${td}${bg}">${esc(E.metWith(r))}</td><td style="${td}${bg}">${nl(r.attendees)}</td><td style="${td}${bg}">${nl(r.objective)}</td><td style="${td}${bg}">${nl(r.discussion)}</td><td style="${td}${bg}">${nl(r.actions)}</td>
+  <td style="${td}${bg}white-space:nowrap;${late?'color:#c0392b;font-weight:bold':''}">${fmtD(r.tcd)}</td>${multi?`<td style="${td}${bg}">${esc(r.region||'')}</td><td style="${td}${bg}">${esc(r.createdBy||'')}</td>`:''}</tr>`;}).join('')}</tbody></table>
+ </div>`;
+}
+function fwReportText(rows,m){
+ const E=FWT();const asc=rows.slice().sort((a,b)=>String(a.date).localeCompare(String(b.date))||(a.meetingNo||0)-(b.meetingNo||0));
+ return asc.map(r=>[`${r.country} | ${fmtD(r.date)} (${E.dayOf(r.date)}) | Meeting ${r.meetingNo||''}${r.time?' | '+r.time:''}`,`Met with: ${E.metWith(r)}`,r.attendees?`Attendees: ${r.attendees}`:'',r.objective?`Objective: ${r.objective}`:'',r.discussion?`Discussion: ${r.discussion}`:'',r.actions?`Action points: ${r.actions}`:'',r.tcd?`TCD: ${fmtD(r.tcd)}`:''].filter(Boolean).join('\n')).join('\n\n');
+}
+function fwEmail(rows,m){
+ if(!rows.length){toast('No entries in the current filter',true);return;}
+ const html=fwReportHtml(rows,m);
+ const {el,close}=modal(`<h2 style="margin-top:0">Running report – copy for email / Word</h2>
+  <p class="muted small" style="margin-top:-4px">${rows.length} entr${rows.length===1?'y':'ies'} from the current filter. Click <b>Copy report</b>, then paste (Ctrl+V) into Outlook, Gmail or Word – the table keeps its format.</p>
+  <div id="fwRep" style="max-height:52vh;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:12px;background:#fff">${html}</div>
+  <div class="row" style="margin-top:14px;gap:8px"><button class="btn" id="fwDoc">⬇ Download Word file</button><span class="sp"></span><button class="btn" id="fwCx">Close</button><button class="btn p" id="fwCp">📋 Copy report</button></div>`,true);
+ el.querySelector('#fwCx').onclick=close;
+ el.querySelector('#fwCp').onclick=async()=>{
+  const txt=fwReportText(rows,m);let ok=false;
+  try{if(navigator.clipboard&&window.ClipboardItem){await navigator.clipboard.write([new ClipboardItem({'text/html':new Blob([html],{type:'text/html'}),'text/plain':new Blob([txt],{type:'text/plain'})})]);ok=true;}}catch(e){}
+  if(!ok){try{const box=el.querySelector('#fwRep');const rg=document.createRange();rg.selectNodeContents(box);const sel=window.getSelection();sel.removeAllRanges();sel.addRange(rg);ok=document.execCommand('copy');sel.removeAllRanges();}catch(e){}}
+  toast(ok?'Report copied – paste it into your email or Word (Ctrl+V)':'Could not copy automatically – select the report and press Ctrl+C',!ok);
+ };
+ el.querySelector('#fwDoc').onclick=()=>{
+  const doc=`<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><title>Field Work Report</title>
+<!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View><w:Zoom>90</w:Zoom></w:WordDocument></xml><![endif]--><style>@page Section1{size:841.9pt 595.3pt;mso-page-orientation:landscape;margin:36pt 36pt 36pt 36pt}div.Section1{page:Section1}</style></head><body><div class="Section1">${html}</div></body></html>`;
+  const scope=(S.region!=='ALL'?S.region:m.regions.length>1?'All_Regions':(m.regions[0]||'')).replace(/\s+/g,'_');
+  saveBlob(new Blob(['﻿'+doc],{type:'application/msword'}),`Aculife-IB_Field_Work_${scope}_${today()}.doc`);
+ };
+}
+
+/* ---------- Working Sheets (Admin uploads an Excel; regions fill their rows) ---------- */
+let WSV={who:null,list:null,open:null,sheet:null,f:{region:'ALL',country:'ALL',show:'all',q:''},dirty:{},lim:200,loading:false};
+const wsDateCol=n=>/\bdate\b|\btcd\b|\bdeadline\b/i.test(n);
+const wsFilledV=v=>v!==''&&v!==null&&v!==undefined;
+// live same-row formulas (from the uploaded Excel), evaluated in the browser
+const WSF=new Map();
+function wsCompileC(t){if(WSF.has(t))return WSF.get(t);let fn=null;try{const strs=[];let e=t.replace(/"([^"]*)"/g,(m,x)=>{strs.push(x);return `\u0001${strs.length-1}\u0001`;});
+ e=e.replace(/\[\[(\d+)\]\]/g,'__v($1)').replace(/<>/g,'!=').replace(/([^<>!=])=(?!=)/g,'$1==').replace(/\^/g,'**').replace(/&/g,'+').replace(/\b(IFERROR|IF|AND|OR|ROUND|ABS|SUM|MIN|MAX|NOT)\s*\(/gi,(m,n)=>`__${n.toUpperCase()}(`);
+ const chk=e.replace(/__v\(\d+\)/g,'').replace(/__(IFERROR|IF|AND|OR|ROUND|ABS|SUM|MIN|MAX|NOT)\(/g,'(').replace(/\u0001\d+\u0001/g,'');if(/[^0-9.+\-*\/()<>=!, ]/.test(chk))throw 0;
+ e=e.replace(/\u0001(\d+)\u0001/g,(m,i)=>JSON.stringify(strs[+i]));fn=new Function('__v','__IF','__IFERROR','__AND','__OR','__ROUND','__ABS','__SUM','__MIN','__MAX','__NOT',`return (${e});`);}catch(err){fn=null;}WSF.set(t,fn);return fn;}
+function wsEvalC(t,d){const fn=wsCompileC(t);if(!fn)return '';const v=i=>{const x=d[i];if(x===''||x===null||x===undefined)return 0;if(typeof x==='number')return x;const n=Number(x);return isNaN(n)?x:n;};const num=a=>[].concat(...a).map(Number).filter(x=>!isNaN(x));
+ try{const r=fn(v,(c,a,b)=>c?a:(b===undefined?false:b),(a,b)=>(typeof a==='number'&&!isFinite(a)?b:a),(...a)=>a.every(Boolean),(...a)=>a.some(Boolean),(x,n)=>Math.round(x*10**(n||0))/10**(n||0),Math.abs,(...a)=>num(a).reduce((p,q)=>p+q,0),(...a)=>Math.min(...num(a)),(...a)=>Math.max(...num(a)),x=>!x);
+  if(typeof r==='number')return isFinite(r)?r:'';return r===true?'TRUE':r===false?'FALSE':r;}catch(e){return '';}}
+// full row with calculated columns filled in (formulas may use other calculated columns)
+function wsRowC(cols,d,row){if(window.WSE&&row&&(row.fx||!cols.some(c=>typeof c.f==='string')))return WSE.rowFull(cols,row,d);const x=d.slice();for(let p=0;p<3;p++)cols.forEach((c,i)=>{if(typeof c.f==='string')x[i]=wsEvalC(c.f,x);});return x;}
+const wsShow=(c,x)=>{if(typeof x!=='number'||x==='')return String(x===undefined||x===null?'':x);if((c.fmt&&/%/.test(c.fmt))||(/%|\bACH\b|growth/i.test(c.n)&&c.f))return (x*100).toFixed(1)+'%';return Number.isInteger(x)?String(x):x.toFixed(2);};
+async function wsLoadList(){WSV.loading=true;try{WSV.list=await api('GET','/api/worksheets');}catch(e){toast(e.message,true);WSV.list=WSV.list||[];}WSV.loading=false;}
+function wsView(v,m){
+ if(WSV.who!==m.id)WSV={who:m.id,list:null,open:null,sheet:null,f:{region:'ALL',country:'ALL',show:'all',q:''},cf:{},sort:null,dirty:{},lim:200,loading:false};
+ if(WSV.open)return wsSheetView(v,m);
+ if(!WSV.list){v.innerHTML='<div class="card muted">Loading working sheets…</div>';if(!WSV.loading)wsLoadList().then(()=>{if(v.isConnected)wsView(v,m);});return;}
+ const admin=m.role==='Admin';const today_=today();
+ const bar=(d,n)=>{const p=n?Math.round(d/n*100):0;return `<div style="display:flex;align-items:center;gap:8px"><div style="flex:1;height:8px;background:#e8edf2;border-radius:6px;overflow:hidden;min-width:80px"><div style="width:${p}%;height:100%;background:${p===100?'var(--ok)':'var(--teal)'}"></div></div><span class="small"><b>${d}</b> / ${n} (${p}%)</span></div>`;};
+ v.innerHTML=`
+ <div class="row" style="gap:8px;margin-bottom:12px">${m.manage?'<button class="btn p" id="wsUp">＋ Upload working sheet</button>':''}<span class="sp"></span>
+  <span class="muted small">${m.manage?'Upload any Excel, choose the Country column and the columns the team must fill. Each region sees only its own rows.':admin?'All regions are shown. Uploads are done by ADMIN.':'Sheets sent to your region. Fill the highlighted columns and click Save.'}</span></div>
+ ${WSV.list.length?WSV.list.map(w=>{const late=w.status==='open'&&w.due&&w.due<today_&&w.done<w.rows;
+  return `<div class="card" style="margin-bottom:12px;padding:14px 16px">
+  <div class="row" style="gap:10px;align-items:flex-start;flex-wrap:wrap">
+   <div style="flex:1;min-width:260px"><div style="font-size:16px;font-weight:700;color:var(--navy)">${esc(w.title)} ${w.status==='closed'?'<span class="chip" style="background:#eee">Closed</span>':'<span class="chip teal">Open</span>'} ${late?'<span class="chip" style="background:#fdecea;color:var(--bad)">Overdue</span>':''}</div>
+    <div class="muted small" style="margin-top:3px">${w.due?`Due <b>${fmtD(w.due)}</b> · `:''}${w.rows} row${w.rows===1?'':'s'} · ${w.nedit} column${w.nedit===1?'':'s'} to fill · sent by ${esc(w.createdBy||'')} on ${fmtD(String(w.createdAt).slice(0,10))}</div>
+    ${w.instructions?`<div class="small" style="margin-top:6px;white-space:pre-wrap">${esc(w.instructions)}</div>`:''}
+    <div style="margin-top:8px;max-width:420px">${bar(w.done,w.rows)}</div>
+    ${m.manage&&w.unmapped&&w.unmapped.length?`<div class="small" style="margin-top:8px;padding:8px 10px;border-radius:8px;background:#fdecea;color:#922b21">⚠ ${w.unmapped.length} countr${w.unmapped.length===1?'y':'ies'} not recognised – these rows have <b>not</b> gone to any region yet: ${esc(w.unmapped.slice(0,8).join(', '))}${w.unmapped.length>8?' …':''} <button class="btn sm p" data-wsm="${w.id}" style="margin-left:6px">Assign regions</button></div>`:''}
+    ${admin&&w.progress.length>1?`<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">${w.progress.map(p=>`<span class="chip" style="font-size:11.5px;${p.done===p.rows?'background:#e8f6ef;color:#1e8449':p.region==='Unmapped'?'background:#fdecea;color:#a93226':''}">${esc(p.region)} ${p.done}/${p.rows}</span>`).join('')}</div>`:''}
+   </div>
+   <div class="row" style="gap:6px;flex-wrap:wrap">
+    <button class="btn p sm" data-wso="${w.id}">${w.status==='open'&&!admin?'Open & fill':'Open'}</button>
+    <button class="btn sm" data-wsx="${w.id}">⬇ Excel</button>
+    ${m.manage?`<button class="btn sm" data-wse="${w.id}">Edit</button><button class="btn sm" data-wss="${w.id}" data-st="${w.status==='open'?'closed':'open'}">${w.status==='open'?'Close':'Reopen'}</button><button class="btn sm d" data-wsd="${w.id}">Delete</button>`:''}
+   </div></div></div>`;}).join(''):`<div class="card muted" style="text-align:center;padding:40px">${m.manage?'No working sheets yet – click “Upload working sheet” to send the first one.':'No working sheets for your region right now.'}</div>`}`;
+ const w=id=>WSV.list.find(x=>x.id===id);
+ const up=$('#wsUp');if(up)up.onclick=()=>wsUpload(v,m);
+ v.querySelectorAll('[data-wso]').forEach(b=>b.onclick=async()=>{WSV.open=b.dataset.wso;WSV.sheet=null;WSV.dirty={};WSV.lim=200;WSV.cf={};WSV.sort=null;WSV.f={region:'ALL',country:'ALL',show:'all',q:''};wsView(v,m);});
+ v.querySelectorAll('[data-wsx]').forEach(b=>b.onclick=()=>wsDownload(b.dataset.wsx));
+ v.querySelectorAll('[data-wsm]').forEach(b=>b.onclick=()=>{const x=w(b.dataset.wsm);const regs=S.settings.regions||[];
+  const {el,close}=modal(`<h2 style="margin-top:0">Assign regions</h2><p class="muted small" style="margin-top:-4px">These country names in the sheet did not match the portal's country list. Pick the region for each – its rows then go to that region's team.</p>
+   <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px;max-height:50vh;overflow:auto">${x.unmapped.map((c,i)=>`<div style="align-self:center"><b>${esc(c)}</b></div><select data-um="${i}"><option value="">— leave unassigned —</option>${regs.map(r=>`<option>${esc(r)}</option>`).join('')}</select>`).join('')}</div>
+   <p class="muted small">Tip: to make this permanent for future uploads, add the country spelling under <b>Regions & Countries</b>.</p>
+   <div class="row" style="margin-top:12px"><span class="sp"></span><button class="btn" id="umCx">Cancel</button><button class="btn p" id="umOk">Assign</button></div>`,true);
+  el.querySelector('#umCx').onclick=close;
+  el.querySelector('#umOk').onclick=async()=>{const map={};el.querySelectorAll('[data-um]').forEach(s_=>{if(s_.value)map[x.unmapped[+s_.dataset.um]]=s_.value;});
+   if(!Object.keys(map).length){toast('Pick a region for at least one country',true);return;}
+   try{const j=await api('PUT',`/api/worksheets/${x.id}/map`,{map});toast(`${j.moved} row${j.moved===1?'':'s'} sent to the team`);await wsLoadList();close();}catch(e){toast(e.message,true);}};});
+ v.querySelectorAll('[data-wss]').forEach(b=>b.onclick=async()=>{try{await api('PUT','/api/worksheets/'+b.dataset.wss,{status:b.dataset.st});toast(b.dataset.st==='closed'?'Sheet closed – the team can no longer edit it':'Sheet reopened');await wsLoadList();wsView(v,m);}catch(e){toast(e.message,true);}});
+ v.querySelectorAll('[data-wsd]').forEach(b=>b.onclick=async()=>{const x=w(b.dataset.wsd);if(!confirm(`Delete “${x.title}” and everything the team filled in it? This cannot be undone.`))return;try{await api('DELETE','/api/worksheets/'+x.id);toast('Deleted');await wsLoadList();wsView(v,m);}catch(e){toast(e.message,true);}});
+ v.querySelectorAll('[data-wse]').forEach(b=>b.onclick=()=>{const x=w(b.dataset.wse);const {el,close}=modal(`<h2 style="margin-top:0">Edit working sheet</h2>
+  <label class="f">Title<input id="wTitle" value="${esc(x.title)}"></label><label class="f" style="margin-top:8px">Due date<input type="date" id="wDue" value="${esc(x.due||'')}"></label>
+  <label class="f" style="margin-top:8px">Instructions for the team<textarea id="wIns" rows="4">${esc(x.instructions||'')}</textarea></label>
+  <div class="row" style="margin-top:14px"><span class="sp"></span><button class="btn" id="wCx">Cancel</button><button class="btn p" id="wOk">Save</button></div>`,true);
+  el.querySelector('#wCx').onclick=close;el.querySelector('#wOk').onclick=async()=>{try{await api('PUT','/api/worksheets/'+x.id,{title:el.querySelector('#wTitle').value,due:el.querySelector('#wDue').value,instructions:el.querySelector('#wIns').value});toast('Saved');await wsLoadList();close();}catch(e){toast(e.message,true);}};});
+}
+async function wsDownload(id,reg,cty){
+ try{toast('Preparing Excel…');const r=await fetch(`/api/worksheets/${id}/export.xlsx?region=${encodeURIComponent(reg||'ALL')}&country=${encodeURIComponent(cty||'ALL')}`,{credentials:'same-origin'});
+  if(!r.ok){let mm='Could not create the Excel file';try{mm=(await r.json()).error||mm;}catch(e){}throw new Error(mm);}
+  const cd=r.headers.get('Content-Disposition')||'';saveBlob(await r.blob(),(/filename="([^"]+)"/.exec(cd)||[])[1]||'Working_sheet.xlsx');}catch(e){toast(e.message,true);}
+}
+function wsUpload(v,m){
+ const {el,close}=modal(`<h2 style="margin-top:0">Upload a working sheet</h2>
+  <p class="muted small" style="margin-top:-4px">Choose any Excel file (.xlsx). Next you pick the Country column and tick the columns the team must fill.</p>
+  <input type="file" id="wFile" accept=".xlsx"><div id="wStep" style="margin-top:12px"></div>
+  <div class="row" style="margin-top:14px"><span class="sp"></span><button class="btn" id="wCx">Cancel</button><button class="btn p" id="wGo" disabled>Send to team</button></div>`,true);
+ const g=id=>el.querySelector('#'+id);g('wCx').onclick=close;let P=null;
+ const step=()=>{
+  const sh=P.sheets.find(x=>x.name===g('wSheet').value)||P.sheets[0];const hr=Math.max(0,(+g('wHr').value||1)-1);
+  const head=(sh.preview[hr]||[]).map((x,i)=>String(x||'')||`Column ${i+1}`);
+  const data=sh.preview.slice(hr+1);
+  const guess=re=>head.findIndex(h=>re.test(h));
+  const ci=guess(/country/i),ri=guess(/region/i);
+  const blank=i=>(sh.filled&&hr===sh.headerRow)?!sh.filled[i]:!data.some(r=>wsFilledV(r[i]));
+  g('wCols').innerHTML=`<div class="grid" style="grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px">
+   <label class="f">Country column<select id="wCc"><option value="-1">(none)</option>${head.map((h,i)=>`<option value="${i}" ${i===ci?'selected':''}>${esc(h)}</option>`).join('')}</select></label>
+   <label class="f">Region column (optional)<select id="wRc"><option value="-1">(none – use country)</option>${head.map((h,i)=>`<option value="${i}" ${i===ri?'selected':''}>${esc(h)}</option>`).join('')}</select></label></div>
+   <div class="small" style="margin-bottom:6px"><b>Tick the columns the team must fill</b> (blank columns are ticked for you):</div>
+   <div class="tbl" style="max-height:260px"><table><thead><tr>${head.map((h,i)=>`<th style="white-space:nowrap"><label style="display:flex;gap:5px;align-items:center;cursor:pointer"><input type="checkbox" data-wc="${i}" ${blank(i)?'checked':''}>${esc(h)}</label></th>`).join('')}</tr></thead>
+   <tbody>${data.slice(0,6).map(r=>`<tr>${head.map((_,i)=>`<td class="small">${esc(String(r[i]===undefined?'':r[i]).slice(0,40))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+   <label class="f" style="margin-top:10px">Add new columns for the team to fill (optional, separate with commas)<input id="wAdd" placeholder="e.g. Current price, Distributor comment, Expected date"></label>`;
+ };
+ g('wFile').onchange=async()=>{const f=g('wFile').files[0];if(!f)return;g('wStep').innerHTML='<span class="muted">Reading the file…</span>';g('wGo').disabled=true;
+  try{const r=await fetch('/api/worksheets/parse',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/octet-stream','X-Requested-With':'aculife-ib','X-Filename':encodeURIComponent(f.name)},body:f});
+   let j=null;try{j=await r.json();}catch(e){}if(!r.ok)throw new Error((j&&j.error)||'Could not read the file');P=j;
+   g('wStep').innerHTML=`<div class="grid" style="grid-template-columns:2fr 1fr 1fr;gap:10px">
+    <label class="f">Title<input id="wTitle" value="${esc(P.file||'Working sheet')}"></label>
+    <label class="f">Sheet<select id="wSheet">${P.sheets.map(s=>`<option>${esc(s.name)}</option>`).join('')}</select></label>
+    <label class="f">Header row<input type="number" min="1" id="wHr" value="${P.sheets[0].headerRow+1}"></label></div>
+    <div id="wCols" style="margin-top:10px"></div>
+    <div class="grid" style="grid-template-columns:1fr 2fr;gap:10px;margin-top:10px"><label class="f">Due date<input type="date" id="wDue"></label><label class="f">Instructions for the team<textarea id="wIns" rows="2" placeholder="What should they fill, and by when?"></textarea></label></div>`;
+   g('wSheet').onchange=()=>{const s=P.sheets.find(x=>x.name===g('wSheet').value);g('wHr').value=s.headerRow+1;step();};g('wHr').onchange=step;step();g('wGo').disabled=false;
+  }catch(e){g('wStep').innerHTML=`<span style="color:var(--bad)">${esc(e.message)}</span>`;}};
+ g('wGo').onclick=async()=>{const editable=[...el.querySelectorAll('[data-wc]')].filter(x=>x.checked).map(x=>+x.dataset.wc);
+  const addCols=g('wAdd').value.split(',').map(x=>x.trim()).filter(Boolean);
+  if(!editable.length&&!addCols.length){toast('Tick at least one column for the team to fill',true);return;}
+  g('wGo').disabled=true;
+  try{const j=await api('POST','/api/worksheets',{token:P.token,sheet:g('wSheet').value,headerRow:(+g('wHr').value||1)-1,title:g('wTitle').value,countryCol:+g('wCc').value,regionCol:+g('wRc').value,editable,addCols,due:g('wDue').value,instructions:g('wIns').value});
+   toast(`Sent to the team – ${j.rows} rows`+(j.unmapped&&j.unmapped.length?`. ${j.unmapped.length} countr${j.unmapped.length===1?'y was':'ies were'} not recognised – use “Assign regions” on the sheet to send those rows`:''),!!(j.unmapped&&j.unmapped.length));await wsLoadList();close();}catch(e){toast(e.message,true);g('wGo').disabled=false;}};
+}
+function wsSheetView(v,m){
+ const admin=m.role==='Admin';
+ if(!WSV.sheet||WSV.sheet.id!==WSV.open){v.innerHTML='<div class="card muted">Opening sheet…</div>';api('GET','/api/worksheets/'+WSV.open).then(x=>{WSV.sheet=x;if(v.isConnected)wsSheetView(v,m);}).catch(e=>{toast(e.message,true);WSV.open=null;wsView(v,m);});return;}
+ const W=WSV.sheet;const cols=W.cols;const canEdit=W.status==='open'||admin;
+ const done=d=>cols.every((c,i)=>!c.e||wsFilledV(d[i]));
+ const val=(r,i)=>{const k=r.id+':'+i;return k in WSV.dirty?WSV.dirty[k]:r.d[i];};
+ const regions=[...new Set(W.rows.map(r=>r.region))].sort();
+ const countries=[...new Set(W.rows.filter(r=>WSV.f.region==='ALL'||r.region===WSV.f.region).map(r=>r.country||'—'))].sort();
+ const q=WSV.f.q.toLowerCase();WSV.cf=WSV.cf||{};
+ // displayed value of a cell (formulas calculated) – used by column filters and sorting
+ const fullC=new Map();const full=r=>{let x=fullC.get(r.id);if(!x){x=cols.some(c=>c.f)?wsRowC(cols,cols.map((_,j)=>val(r,j)),r):cols.map((_,j)=>val(r,j));fullC.set(r.id,x);}return x;};
+ const disp=(r,i)=>{const x=full(r)[i];const s_=wsShow(cols[i],x);return s_===''?'(Blanks)':s_;};
+ const cfKeys=Object.keys(WSV.cf).filter(k=>WSV.cf[k]&&WSV.cf[k].length!==undefined);
+ const base=W.rows.filter(r=>(WSV.f.region==='ALL'||r.region===WSV.f.region)&&(WSV.f.country==='ALL'||(r.country||'—')===WSV.f.country)
+  &&(WSV.f.show==='all'||(WSV.f.show==='pending'?!done(r.d.map((_,i)=>val(r,i))):done(r.d.map((_,i)=>val(r,i)))))&&(!q||r.d.some(x=>String(x).toLowerCase().includes(q))));
+ const passCF=(r,skip)=>cfKeys.every(k=>+k===skip||WSV.cf[k].includes(disp(r,+k)));
+ let rows=base.filter(r=>passCF(r,-1));
+ if(WSV.sort){const {i,dir}=WSV.sort;const kv=r=>{const x=full(r)[i];const n=typeof x==='number'?x:(x!==''&&x!=null&&!isNaN(Number(x))?Number(x):null);return n;};
+  rows=rows.slice().sort((a,b)=>{const na=kv(a),nb=kv(b);let c_;if(na!==null&&nb!==null)c_=na-nb;else if(na!==null)c_=-1;else if(nb!==null)c_=1;else c_=String(full(a)[i]??'').localeCompare(String(full(b)[i]??''));return dir*c_;});}
+ const frz=WSV.frz??(()=>{try{const x=localStorage.getItem('ws_frz');return x===null?3:+x;}catch(e){return 3;}})();WSV.frz=frz;
+ const lims=[200,500,1000,0];
+ // live TOTAL line over all rows currently shown by the filters (like Excel SUBTOTAL on visible rows)
+ const wsTot=()=>window.WSE&&WSE.totals?WSE.totals(cols,W,rows.map(full),rows).vals:cols.map(()=>'');
+ const TS='position:sticky;bottom:0;background:#fff2cc;font-weight:700;border-top:2px solid #e0b84a;z-index:3';
+ const wsTotHtml=()=>{const t=wsTot();const lab=t.findIndex(x=>typeof x==='string'&&/total/i.test(x));
+  return `<td class="small" style="${TS}" title="Total of the ${rows.length} rows shown">Σ</td>${regions.length>1?`<td class="small" style="${TS}">${lab<0?'TOTAL':''}</td>`:''}${cols.map((c,i)=>{const x=t[i];const txt=typeof x==='number'?wsShow(c,x):esc(String(x||''));return `<td class="small" data-wt="${i}" style="${TS};${typeof x==='number'?'text-align:right':''}">${i===0&&!txt&&lab<0&&regions.length<=1?'TOTAL':txt}</td>`;}).join('')}<td style="${TS}"></td>`;};
+ const nd=Object.keys(WSV.dirty).length;const ndone=W.rows.filter(r=>done(r.d.map((_,i)=>val(r,i)))).length;
+ v.innerHTML=`
+ <div class="row" style="gap:8px;margin-bottom:10px;flex-wrap:wrap;align-items:center">
+  <button class="btn sm" id="wsBack">← All working sheets</button>
+  <div style="font-size:17px;font-weight:700;color:var(--navy)">${esc(W.title)}</div>${W.status==='closed'?'<span class="chip" style="background:#eee">Closed – view only</span>':''}
+  <span class="sp"></span>${W.due?`<span class="small">Due <b>${fmtD(W.due)}</b></span>`:''}
+  <span class="small"><b>${ndone}</b> / ${W.rows.length} rows complete</span>
+ </div>
+ ${W.instructions?`<div class="card small" style="padding:10px 14px;margin-bottom:10px;background:#fffbea;white-space:pre-wrap">${esc(W.instructions)}</div>`:''}
+ <div class="card" style="padding:10px 14px;margin-bottom:10px"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
+  ${regions.length>1?`<label class="small">Region <select id="wsReg" class="btn sm">${['ALL',...regions].map(x=>`<option value="${esc(x)}" ${x===WSV.f.region?'selected':''}>${x==='ALL'?'All regions':esc(x)}</option>`).join('')}</select></label>`:''}
+  <label class="small">Country <select id="wsCty" class="btn sm">${['ALL',...countries].map(x=>`<option value="${esc(x)}" ${x===WSV.f.country?'selected':''}>${x==='ALL'?'All countries':esc(x)}</option>`).join('')}</select></label>
+  <label class="small">Show <select id="wsShow" class="btn sm"><option value="all" ${WSV.f.show==='all'?'selected':''}>All rows</option><option value="pending" ${WSV.f.show==='pending'?'selected':''}>Pending only</option><option value="done" ${WSV.f.show==='done'?'selected':''}>Complete only</option></select></label>
+  <input type="search" id="wsQ" class="btn sm" placeholder="Search…" value="${esc(WSV.f.q)}" style="min-width:150px;text-align:left">
+  <label class="small">❄ Freeze <select id="wsFrz" class="btn sm">${[0,1,2,3,4,5,6].map(n=>`<option value="${n}" ${n===frz?'selected':''}>${n?`first ${n} column${n>1?'s':''}`:'none'}</option>`).join('')}</select></label>
+  <label class="small">Rows <select id="wsLim" class="btn sm">${lims.map(n=>`<option value="${n}" ${(n||1e9)===(WSV.lim>=1e9?1e9:WSV.lim)?'selected':''}>${n||'All'}</option>`).join('')}</select></label>
+  ${cfKeys.length||WSV.sort?`<button class="btn sm d" id="wsClrF">✕ Clear column filters${cfKeys.length?` (${cfKeys.length})`:''}${WSV.sort?' & sort':''}</button>`:''}
+  <span class="sp"></span><span class="muted small">${rows.length} rows</span>
+  <button class="btn sm" id="wsX">⬇ Excel</button>
+  ${canEdit?`<button class="btn p sm" id="wsSave" ${nd?'':'disabled'}>💾 Save changes${nd?` (${nd})`:''}</button>`:''}
+ </div></div>
+ <div class="tbl" style="max-height:64vh"><table class="ws"><thead><tr><th>#</th>${regions.length>1?'<th>Region</th>':''}${cols.map((c,i)=>{const on=WSV.cf[i]&&WSV.cf[i].length!==undefined;const so=WSV.sort&&WSV.sort.i===i?(WSV.sort.dir>0?' ▲':' ▼'):'';return `<th data-ci="${i}" style="${c.e?'background:var(--teal);color:#fff':c.f?'background:#ebe6f5':''};white-space:nowrap" title="${c.e?'To be filled':c.f?'Calculated automatically':''}">${esc(c.n)}${c.e?' ✎':c.f?' ƒ':''}${so} <button class="wsfb" data-cf="${i}" title="Filter / sort this column" style="border:1px solid ${on?'#f39c12':'#c9d3dd'};background:${on?'#f39c12':'#fff'};color:${on?'#fff':'#41566b'};border-radius:4px;font-size:10px;padding:0 4px;margin-left:4px;cursor:pointer;line-height:16px">▾</button></th>`;}).join('')}<th>Updated</th></tr></thead><tbody>
+ ${rows.slice(0,WSV.lim).map((r,ix)=>`<tr data-rid="${r.id}">${`<td class="small muted">${ix+1}</td>`}${regions.length>1?`<td class="small">${esc(r.region)}</td>`:''}${cols.map((c,i)=>{const x=val(r,i);const dirty=(r.id+':'+i) in WSV.dirty;
+   if(c.e&&canEdit)return `<td style="padding:2px;background:${dirty?'#fff4d6':wsFilledV(x)?'#eef8f6':'#fff'}"><input data-wr="${r.id}" data-wi="${i}" ${wsDateCol(c.n)?'type="date"':''} value="${esc(x===undefined?'':String(x))}" style="width:100%;min-width:${wsDateCol(c.n)?130:150}px;border:1px solid ${wsFilledV(x)?'#cfe6e1':'#f0c36d'};border-radius:5px;padding:5px 6px;font:inherit;background:transparent"></td>`;
+   if(c.f&&!c.e){const fx=wsRowC(cols,cols.map((_,j)=>val(r,j)),r)[i];const ft=(r.fx&&r.fx[i])||(typeof c.f==='string'?c.f:'');return `<td class="small" data-wf="${r.id}:${i}" style="background:#f6f4fb;text-align:right" title="${ft?'Formula: ='+esc(String(ft).replace(/\[\[(\d+)\]\]/g,(m,k)=>'col '+(+k+1))):'Calculated'}">${esc(wsShow(c,fx))}</td>`;}
+   return `<td class="small" style="${c.e?'background:#eef8f6':''};${typeof x==='number'?'text-align:right':''}">${esc(wsShow(c,x))}</td>`;}).join('')}
+  <td class="small muted" style="white-space:nowrap">${r.by?esc(r.by)+'<br>'+fmtD(String(r.at).slice(0,10)):''}</td></tr>`).join('')}
+ ${!rows.length?`<tr><td colspan="${cols.length+3}" class="muted" style="text-align:center;padding:24px">No rows match.</td></tr>`:''}
+ </tbody>${rows.length?`<tfoot><tr>${wsTotHtml()}</tr></tfoot>`:''}</table></div>
+ ${rows.length>WSV.lim?`<div style="text-align:center;margin-top:10px"><button class="btn sm" id="wsMore">Show ${Math.min(200,rows.length-WSV.lim)} more of ${rows.length-WSV.lim} remaining</button></div>`:''}`;
+ const rer=()=>wsSheetView(v,m);
+ $('#wsBack').onclick=()=>{if(Object.keys(WSV.dirty).length&&!confirm('You have unsaved changes. Leave without saving?'))return;WSV.open=null;WSV.sheet=null;WSV.dirty={};wsLoadList().then(()=>wsView(v,m));};
+ const r1=$('#wsReg');if(r1)r1.onchange=e=>{WSV.f.region=e.target.value;WSV.f.country='ALL';WSV.lim=200;rer();};
+ $('#wsCty').onchange=e=>{WSV.f.country=e.target.value;WSV.lim=200;rer();};
+ $('#wsShow').onchange=e=>{WSV.f.show=e.target.value;rer();};
+ let qt;$('#wsQ').oninput=e=>{clearTimeout(qt);const val_=e.target.value;qt=setTimeout(()=>{WSV.f.q=val_.trim();rer();const qq=$('#wsQ');if(qq){qq.focus();qq.setSelectionRange(qq.value.length,qq.value.length);}},450);};
+ $('#wsX').onclick=async()=>{if(Object.keys(WSV.dirty).length){toast('Save your changes first',true);return;}wsDownload(W.id,WSV.f.region,WSV.f.country==='—'?'ALL':WSV.f.country);};
+ const more=$('#wsMore');if(more)more.onclick=()=>{WSV.lim+=200;rer();};
+ $('#wsFrz').onchange=e=>{WSV.frz=+e.target.value;try{localStorage.setItem('ws_frz',String(WSV.frz));}catch(_){}rer();};
+ $('#wsLim').onchange=e=>{WSV.lim=+e.target.value||1e9;rer();};
+ const cl=$('#wsClrF');if(cl)cl.onclick=()=>{WSV.cf={};WSV.sort=null;rer();};
+ v.querySelectorAll('[data-cf]').forEach(b=>b.onclick=e=>{e.stopPropagation();wsColMenu(b,+b.dataset.cf,cols,base,passCF,disp,rer);});
+ // freeze: header row is always fixed; first N columns (plus # and Region) stay visible when scrolling sideways
+ requestAnimationFrame(()=>{const tb=v.querySelector('table.ws');if(!tb)return;const ths=[...tb.querySelectorAll('thead th')];const nFix=1+(regions.length>1?1:0)+frz;let left=0;const lefts=[];
+  for(let c=0;c<Math.min(nFix,ths.length);c++){lefts.push(left);left+=ths[c].getBoundingClientRect().width;}
+  tb.querySelectorAll('tr').forEach(tr=>{const cells=tr.children;for(let c=0;c<lefts.length&&c<cells.length;c++){const el=cells[c];el.style.position='sticky';el.style.left=lefts[c]+'px';el.style.zIndex=el.tagName==='TH'?4:(el.closest('tfoot')?5:2);
+    if(el.tagName==='TD'&&!el.style.background)el.style.background='#fff';if(c===lefts.length-1)el.style.boxShadow='2px 0 0 #cfd8e3';}});
+  tb.querySelectorAll('thead th').forEach(th=>{if(!th.style.zIndex)th.style.zIndex=3;});});
+ const updTot=()=>{const t=wsTot();v.querySelectorAll('[data-wt]').forEach(td=>{const j=+td.dataset.wt;const x=t[j];if(typeof x==='number'){td.textContent=wsShow(cols[j],x);td.style.textAlign='right';}else if(td.textContent!=='TOTAL')td.textContent=String(x||'');});};
+ v.querySelectorAll('[data-wr]').forEach(inp=>{inp.oninput=inp.onchange=()=>{const r=W.rows.find(x=>x.id===inp.dataset.wr);const i=+inp.dataset.wi;const k=r.id+':'+i;fullC.delete(r.id);
+   if(String(inp.value)===String(r.d[i]===undefined?'':r.d[i]))delete WSV.dirty[k];else WSV.dirty[k]=inp.value;
+   const full=wsRowC(cols,cols.map((_,q)=>val(r,q)),r);v.querySelectorAll(`[data-wf^="${r.id}:"]`).forEach(td=>{const j=+td.dataset.wf.split(':')[1];td.textContent=wsShow(cols[j],full[j]);});updTot();
+   const sb=$('#wsSave');const n=Object.keys(WSV.dirty).length;if(sb){sb.disabled=!n;sb.textContent='💾 Save changes'+(n?` (${n})`:'');}inp.parentElement.style.background=k in WSV.dirty?'#fff4d6':'';};});
+ const sv=$('#wsSave');if(sv)sv.onclick=async()=>{const by={};for(const [k,x] of Object.entries(WSV.dirty)){const [id,i]=k.split(':');(by[id]=by[id]||{})[i]=x;}
+  try{sv.disabled=true;const j=await api('PUT',`/api/worksheets/${W.id}/rows`,{items:Object.entries(by).map(([id,v_])=>({id,v:v_}))});
+   for(const [k,x] of Object.entries(WSV.dirty)){const [id,i]=k.split(':');const r=W.rows.find(y=>y.id===id);if(r){r.d[+i]=x;r.by=m.id;r.at=new Date().toISOString();}}
+   WSV.dirty={};toast(`Saved – ${j.saved} row${j.saved===1?'':'s'} updated`);rer();}catch(e){toast(e.message,true);sv.disabled=false;}};
+}
+window.addEventListener('beforeunload',e=>{if(WSV&&Object.keys(WSV.dirty||{}).length){e.preventDefault();e.returnValue='';}});
+// Excel-style column filter & sort menu for Working Sheets
+function wsColMenu(btn,i,cols,base,passCF,disp,rer){
+ document.querySelectorAll('.ws-pop').forEach(x=>x.remove());
+ const cnt=new Map();for(const r of base){if(!passCF(r,i))continue;const k=disp(r,i);cnt.set(k,(cnt.get(k)||0)+1);}
+ const isNum=k=>k!=='(Blanks)'&&!isNaN(Number(String(k).replace('%','')));
+ const vals=[...cnt.keys()].sort((a,b)=>a==='(Blanks)'?1:b==='(Blanks)'?-1:(isNum(a)&&isNum(b)?Number(String(a).replace('%',''))-Number(String(b).replace('%','')):String(a).localeCompare(String(b))));
+ const cur=WSV.cf[i];const sel=new Set(cur&&cur.length!==undefined?cur:vals);
+ const pop=document.createElement('div');pop.className='ws-pop card';
+ pop.style.cssText='position:fixed;z-index:60;width:290px;max-height:430px;display:flex;flex-direction:column;padding:10px;box-shadow:0 10px 30px rgba(0,0,0,.18);font-size:13px';
+ const rc=btn.getBoundingClientRect();pop.style.left=Math.max(8,Math.min(window.innerWidth-300,rc.left-120))+'px';pop.style.top=Math.min(window.innerHeight-440,rc.bottom+4)+'px';
+ pop.innerHTML=`<div style="font-weight:700;margin-bottom:6px;color:var(--navy)">${esc(cols[i].n)}</div>
+  <div class="row" style="gap:6px;margin-bottom:6px"><button class="btn sm" data-s="1">Sort A→Z / small→large</button><button class="btn sm" data-s="-1">Z→A</button></div>
+  <input type="search" placeholder="Search values…" class="wsq" style="width:100%;padding:5px 7px;border:1px solid var(--line);border-radius:6px;margin-bottom:6px">
+  <label style="display:flex;gap:6px;align-items:center;padding:2px 0;font-weight:600"><input type="checkbox" class="wsall"> (Select all)</label>
+  <div class="wsl" style="overflow:auto;flex:1;border-top:1px solid var(--line);padding-top:4px"></div>
+  <div class="row" style="gap:6px;margin-top:8px"><button class="btn sm d" data-a="clr">Clear filter</button><span class="sp"></span><button class="btn sm" data-a="cx">Cancel</button><button class="btn sm p" data-a="ok">OK</button></div>`;
+ document.body.appendChild(pop);
+ const list=pop.querySelector('.wsl'),qi=pop.querySelector('.wsq'),all=pop.querySelector('.wsall');
+ const draw=()=>{const qq=qi.value.toLowerCase();const shown=vals.filter(x=>!qq||String(x).toLowerCase().includes(qq)).slice(0,800);
+  list.innerHTML=shown.map(x=>`<label style="display:flex;gap:6px;align-items:center;padding:2px 0;cursor:pointer"><input type="checkbox" data-v="${esc(x)}" ${sel.has(x)?'checked':''}><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(x)}">${esc(x)}</span><span class="muted small">${cnt.get(x)}</span></label>`).join('')+(vals.length>800&&!qq?'<div class="muted small">Type to search more values…</div>':'');
+  all.checked=shown.every(x=>sel.has(x));
+  list.querySelectorAll('[data-v]').forEach(cb=>cb.onchange=()=>{if(cb.checked)sel.add(cb.dataset.v);else sel.delete(cb.dataset.v);all.checked=[...list.querySelectorAll('[data-v]')].every(c=>c.checked);});};
+ all.onchange=()=>{const qq=qi.value.toLowerCase();vals.filter(x=>!qq||String(x).toLowerCase().includes(qq)).forEach(x=>{if(all.checked)sel.add(x);else sel.delete(x);});draw();};
+ qi.oninput=draw;draw();qi.focus();
+ const close=()=>{pop.remove();document.removeEventListener('mousedown',out,true);};
+ const out=e=>{if(!pop.contains(e.target))close();};setTimeout(()=>document.addEventListener('mousedown',out,true),0);
+ pop.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{WSV.sort={i,dir:+b.dataset.s};close();rer();});
+ pop.querySelector('[data-a=cx]').onclick=close;
+ pop.querySelector('[data-a=clr]').onclick=()=>{delete WSV.cf[i];if(WSV.sort&&WSV.sort.i===i)WSV.sort=null;close();rer();};
+ pop.querySelector('[data-a=ok]').onclick=()=>{if(sel.size===vals.length&&vals.every(x=>sel.has(x)))delete WSV.cf[i];else WSV.cf[i]=[...sel];close();WSV.lim=Math.max(WSV.lim,200);rer();};
+}
+
+function priceView(v){
+ v.innerHTML=`<div class="card coming"><div class="big">💲</div><h2 style="font-size:18px">Price Approval</h2>
+ <p class="muted">This program is reserved in the portal with the same region-wise access. The request form, approval levels and price list fields will be added once the Price Approval format is shared.</p>
+ <p class="small muted">Planned: price request by country & partner → margin check → regional head review → VP approval, with full trail.</p></div>`;
+}
+
+/* ---------- login IDs (super-admin) ---------- */
+function showCreds(items,title){
+ const text=items.map(i=>`${i.region||'All regions (Admin)'}\tLogin ID: ${i.loginId}\tPassword: ${i.password}`).join('\n');
+ const {el,close}=modal(`<h3>${esc(title)}</h3>
+ <div class="banner">Copy these now and share each region's ID & password only with that region. Passwords are stored encrypted and cannot be shown again (you can reset them anytime).</div>
+ <div class="tbl"><table><thead><tr><th>Region</th><th>Login ID</th><th>Password</th></tr></thead><tbody>${items.map(i=>`<tr><td>${esc(i.region||'All regions (Admin)')}</td><td><b>${esc(i.loginId)}</b></td><td style="font-family:monospace;font-size:14px">${esc(i.password)}</td></tr>`).join('')}</tbody></table></div>
+ <div class="row" style="margin-top:14px"><span class="sp"></span><button class="btn" id="cp">Copy all</button><button class="btn p" id="ok">Done</button></div>`);
+ el.querySelector('#ok').onclick=close;
+ el.querySelector('#cp').onclick=async()=>{try{await navigator.clipboard.writeText(text);toast('Copied');}catch(e){toast('Select and copy the table instead',true);}};
+}
+async function accessView(v){
+ const regs=S.settings.regions||[];
+ v.innerHTML='<div class="muted">Loading…</div>';
+ let users=[];try{users=await api('GET','/api/users');}catch(e){v.innerHTML=`<div class="card empty">${esc(e.message)}</div>`;return;}
+ const missing=regs.filter(r=>!users.some(a=>a.role==='region'&&a.region===r));
+ const roleLbl={super:'<span class="chip" style="background:var(--navy);color:#fff">Super-admin – final approval</span>',admin:'<span class="chip teal">Admin – approves</span>',region:'Region user',stericon:'<span class="chip" style="background:#e8f6f3;color:#117a65">Stericon – sales, own notes & tasks</span>'};
+ v.innerHTML=`
+ <div class="banner">Each region signs in with its own <b>Login ID and password</b> and sees and fills only its own region's data. <b>Admin</b> IDs see all regions and approve requests. Only the <b>super-admin</b> manages Login IDs and records the CEO's final approval.</div>
+ <div class="card" style="margin-bottom:16px"><div class="row"><h2 style="margin:0;flex:1">Login IDs (${users.length})</h2>
+  ${missing.length?`<button class="btn p" id="genAll">Create IDs for ${missing.length} region${missing.length>1?'s':''} without one</button>`:''}
+  <button class="btn" id="addAcc">+ Add login ID</button></div>
+  <div class="tbl" style="margin-top:14px"><table><thead><tr><th>Login ID</th><th>Name / user</th><th>Role</th><th>Region</th><th>Status</th><th>Created</th><th></th></tr></thead><tbody>
+  ${users.map(a=>`<tr data-uid="${a.id}"><td><b>${esc(a.loginId)}</b></td><td>${esc(a.name)}</td><td>${roleLbl[a.role]||esc(a.role)}</td><td>${a.role==='region'?esc(a.region):'All regions'}</td><td>${a.active===false?'<span class="st Rejected">Disabled</span>':'<span class="st Approved">Active</span>'}</td><td class="small muted">${a.createdAt?fmtD(String(a.createdAt).slice(0,10)):''}</td>
+   <td style="white-space:nowrap">${a.role==='super'?'<span class="muted small">Use “Change password”</span>':`<button class="btn sm" data-reset>Reset password</button> <button class="btn sm" data-tog>${a.active===false?'Enable':'Disable'}</button> <button class="btn sm d" data-delacc>Delete</button>`}</td></tr>`).join('')}
+  </tbody></table></div></div>
+ <div class="card"><h2>Approval matrix</h2>
+  <table style="max-width:760px"><tr><td style="padding:6px 0;width:200px"><b>Approval Note</b></td><td>Raised by Region user → Approved / Returned / Rejected by Admin → printed → CEO signs on paper → Final approval recorded by Super-admin</td></tr>
+  <tr><td style="padding:6px 0"><b>Price Approval</b></td><td class="muted">Same matrix — will be enabled once the format is shared</td></tr>
+  <tr><td style="padding:6px 0"><b>Task Sheet</b></td><td>Filled and updated by each Region user; Admin sees all regions</td></tr>
+  <tr><td style="padding:6px 0"><b>Working Sheets</b></td><td>Uploaded by ADMIN only; each region sees and fills only its own countries' rows; Admin sees all regions and progress</td></tr>
+  <tr><td style="padding:6px 0"><b>Field Work</b></td><td>Each user logs own meetings for their region's countries; edit by the person who entered it or Admin; Admin sees all regions. Meetings entered by an Admin are admin-only (region users cannot see them)</td></tr></table></div>`;
+ const g=$('#genAll');if(g)g.onclick=async()=>{g.disabled=true;try{const out=await api('POST','/api/users/generate');showCreds(out,'New region login IDs');}catch(e){toast(e.message,true);g.disabled=false;}};
+ $('#addAcc').onclick=()=>{
+  const {el,close}=modal(`<h3>Add login ID</h3><div class="fg">
+   <label class="f w2">Login ID<input id="aid" placeholder="e.g. IB-UPPERLATAM-2" style="text-transform:uppercase"></label>
+   <label class="f w2">Name / user<input id="anm" placeholder="e.g. Lekhpal – Upper LATAM"></label>
+   <label class="f w2">Role<select id="arl"><option value="region">Region user (raises & fills data)</option><option value="admin">Admin (all regions, approves)</option><option value="stericon">Stericon (global Stericon sales + own Approval Notes & Task Sheet)</option></select></label>
+   <label class="f w2">Region<select id="arg">${regs.map(r=>`<option>${esc(r)}</option>`).join('')}</select></label>
+   <label class="f w4">Password <span class="muted" style="font-weight:400">— leave blank to generate one (min 8 characters)</span><input id="apw" type="text"></label></div>
+   <div class="row" style="margin-top:16px"><span class="sp"></span><button class="btn" id="cx">Cancel</button><button class="btn p" id="sv">Create</button></div>`);
+  const rl=el.querySelector('#arl'),rg=el.querySelector('#arg');rl.onchange=()=>rg.disabled=rl.value!=='region';
+  el.querySelector('#cx').onclick=close;
+  el.querySelector('#sv').onclick=async()=>{
+   try{const out=await api('POST','/api/users',{loginId:el.querySelector('#aid').value,name:el.querySelector('#anm').value,role:rl.value,region:rg.value,password:el.querySelector('#apw').value});
+    el.remove();modalOpen=false;showCreds([out],'Login ID created');}catch(e){toast(e.message,true);}
+  };
+ };
+ v.querySelectorAll('tr[data-uid]').forEach(tr=>{
+  const id=tr.dataset.uid;const a=users.find(x=>String(x.id)===id);
+  const rs=tr.querySelector('[data-reset]');if(!rs)return;
+  rs.onclick=async()=>{try{const out=await api('POST',`/api/users/${id}/reset`);showCreds([out],'New password');}catch(e){toast(e.message,true);}};
+  tr.querySelector('[data-tog]').onclick=async()=>{if(await safe(api('PUT',`/api/users/${id}`,{active:a.active===false}),'Updated'))render();};
+  const d=tr.querySelector('[data-delacc]');d.onclick=async()=>{if(d.dataset.sure){if(await safe(api('DELETE',`/api/users/${id}`),'Login ID deleted'))render();}else{d.dataset.sure=1;d.textContent='Confirm delete';}};
+ });
+}
+function changePassword(){
+ const {el,close}=modal(`<h3>Change password</h3><div class="fg">
+  <label class="f w4">Current password<input type="password" id="cp0" autocomplete="current-password"></label>
+  <label class="f w2">New password (min 8)<input type="password" id="cp1" autocomplete="new-password"></label>
+  <label class="f w2">Repeat new password<input type="password" id="cp2" autocomplete="new-password"></label></div>
+  <div class="row" style="margin-top:16px"><span class="sp"></span><button class="btn" id="cx">Cancel</button><button class="btn p" id="sv">Change</button></div>`);
+ el.querySelector('#cx').onclick=close;
+ el.querySelector('#sv').onclick=async()=>{const a=el.querySelector('#cp1').value;if(a!==el.querySelector('#cp2').value){toast('New passwords do not match',true);return;}
+  if(await safe(api('POST','/api/me/password',{current:el.querySelector('#cp0').value,next:a}),'Password changed'))close();};
+}
+
+/* ---------- regions setup ---------- */
+function regionsView(v){
+ const regs=S.settings.regions||[];const cmap=S.settings.countries||{};const clsMap=S.settings.classes||{};
+ v.innerHTML=`<div class="grid g2">
+ <div class="card"><h2>Regions</h2><p class="muted small">Access is granted per region. Every record (note, task sheet row) belongs to one region.</p>
+  ${regs.map((r,i)=>`<div class="row" style="padding:6px 0"><b style="flex:1">${esc(r)}</b><span class="muted small">${Object.values(cmap).filter(x=>x===r).length} countries</span><button class="btn sm d" data-rr="${i}">Remove</button></div>`).join('')}
+  <div class="row" style="margin-top:10px"><input id="nr" placeholder="New region" style="flex:1;padding:8px 10px;border:1px solid var(--line);border-radius:8px"><button class="btn p" id="ar">Add</button></div></div>
+ <div class="card"><h2>Countries</h2><p class="muted small">${Object.keys(cmap).length} countries from the Region Master. Map each to its region and classification.</p>
+  <input id="cf" placeholder="Filter countries…" style="width:100%;padding:7px 10px;border:1px solid var(--line);border-radius:8px;margin-bottom:6px">
+  <div style="max-height:460px;overflow:auto" id="clist">${Object.keys(cmap).sort((a,b)=>a.localeCompare(b)).map(c=>`<div class="row" data-cn="${esc(c.toLowerCase())}" style="padding:5px 0"><span style="flex:1">${esc(c)}</span><select data-cl="${esc(c)}" class="btn sm" style="font-weight:500" title="Classification">${['A','B','C','D','GA'].map(x=>`<option ${clsMap[c]===x?'selected':''}>${x}</option>`).join('')}</select><select data-cc="${esc(c)}" class="btn sm" style="font-weight:500">${regs.map(r=>`<option ${cmap[c]===r?'selected':''}>${esc(r)}</option>`).join('')}</select><button class="btn sm d" data-rc="${esc(c)}">✕</button></div>`).join('')}</div>
+  <div class="row" style="margin-top:10px"><input id="nc" placeholder="Country" style="flex:1;padding:8px 10px;border:1px solid var(--line);border-radius:8px"><select id="ncr" class="btn">${regs.map(r=>`<option>${esc(r)}</option>`).join('')}</select><select id="ncc" class="btn">${['A','B','C','D','GA'].map(x=>`<option>${x}</option>`).join('')}</select><button class="btn p" id="ac">Add</button></div></div></div>`;
+ const save=s=>safe(api('PUT','/api/settings',{regions:s.regions,countries:s.countries,classes:s.classes||clsMap}),'Saved');
+ $('#cf').oninput=e=>{const q=e.target.value.toLowerCase();v.querySelectorAll('[data-cn]').forEach(r=>r.style.display=r.dataset.cn.includes(q)?'':'none');};
+ v.querySelectorAll('[data-cl]').forEach(s=>s.onchange=()=>save({regions:regs,countries:cmap,classes:{...clsMap,[s.dataset.cl]:s.value}}));
+ $('#ar').onclick=()=>{const n=$('#nr').value.trim();if(!n||regs.includes(n))return;save({regions:[...regs,n],countries:cmap});};
+ v.querySelectorAll('[data-rr]').forEach(b=>b.onclick=()=>{const r=regs[+b.dataset.rr];if(Object.values(cmap).includes(r)){toast('Move its countries to another region first',true);return;}save({regions:regs.filter(x=>x!==r),countries:cmap});});
+ $('#ac').onclick=()=>{const c=$('#nc').value.trim();if(!c)return;save({regions:regs,countries:{...cmap,[c]:$('#ncr').value},classes:{...clsMap,[c]:$('#ncc').value}});};
+ v.querySelectorAll('[data-cc]').forEach(s=>s.onchange=()=>save({regions:regs,countries:{...cmap,[s.dataset.cc]:s.value}}));
+ v.querySelectorAll('[data-rc]').forEach(b=>b.onclick=()=>{const o={...cmap},k={...clsMap};delete o[b.dataset.rc];delete k[b.dataset.rc];save({regions:regs,countries:o,classes:k});});
+}
+
+/* ---------- boot ---------- */
+(async()=>{
+ try{S.user=await api('GET','/api/me');await loadAll();}catch(e){S.user=null;}
+ S.booted=true;route();
+})();
+</script>
+</body>
+</html>

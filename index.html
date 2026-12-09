@@ -221,11 +221,20 @@ const nm=id=>id||'—';
 const myId=()=>me()?.id||'';
 
 /* ---------- server API ---------- */
+// After a new version is deployed, an already-open tab would keep running the old page against the new server
+// (causing errors like "… is not a function"). Detect it and reload (or ask first if there are unsaved edits).
+let APP_VER=null,APP_VER_ASKED=false;
+function appVerCheck(v){if(!v)return;if(APP_VER===null){APP_VER=v;return;}if(v===APP_VER||APP_VER_ASKED)return;APP_VER_ASKED=true;
+ const unsaved=typeof WSV!=='undefined'&&WSV&&Object.keys(WSV.dirty||{}).length;
+ if(!unsaved){location.reload();return;}
+ const b=document.createElement('div');b.style.cssText='position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:9999;background:#0b2a4a;color:#fff;padding:10px 16px;border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.25);font-size:14px';
+ b.innerHTML='The portal has been updated. Save your changes, then <button class="btn sm" style="margin-left:6px">Reload now</button>';b.querySelector('button').onclick=()=>location.reload();document.body.appendChild(b);}
 async function api(method,url,body){
  let r;
  try{r=await fetch(url,{method,credentials:'same-origin',headers:{'Content-Type':'application/json','X-Requested-With':'aculife-ib'},body:body!==undefined?JSON.stringify(body):undefined});}
  catch(e){throw new Error('Cannot reach the portal server. Check your internet connection.');}
  let j=null;try{j=await r.json();}catch(e){}
+ appVerCheck(r.headers.get('X-App-Ver'));
  if(r.status===401&&url!=='/api/login'){S.user=null;modalOpen=false;document.querySelectorAll('.modal-bg').forEach(x=>x.remove());render();}
  if(!r.ok){const e=new Error((j&&j.error)||'Something went wrong. Please try again.');e.status=r.status;throw e;}
  return j;
@@ -1275,6 +1284,11 @@ function wsSheetView(v,m){
   rows=rows.slice().sort((a,b)=>{const na=kv(a),nb=kv(b);let c_;if(na!==null&&nb!==null)c_=na-nb;else if(na!==null)c_=-1;else if(nb!==null)c_=1;else c_=String(full(a)[i]??'').localeCompare(String(full(b)[i]??''));return dir*c_;});}
  const frz=WSV.frz??(()=>{try{const x=localStorage.getItem('ws_frz');return x===null?3:+x;}catch(e){return 3;}})();WSV.frz=frz;
  const lims=[200,500,1000,0];
+ // live TOTAL line over all rows currently shown by the filters (like Excel SUBTOTAL on visible rows)
+ const wsTot=()=>window.WSE&&WSE.totals?WSE.totals(cols,W,rows.map(full),rows).vals:cols.map(()=>'');
+ const TS='position:sticky;bottom:0;background:#fff2cc;font-weight:700;border-top:2px solid #e0b84a;z-index:3';
+ const wsTotHtml=()=>{const t=wsTot();const lab=t.findIndex(x=>typeof x==='string'&&/total/i.test(x));
+  return `<td class="small" style="${TS}" title="Total of the ${rows.length} rows shown">Σ</td>${regions.length>1?`<td class="small" style="${TS}">${lab<0?'TOTAL':''}</td>`:''}${cols.map((c,i)=>{const x=t[i];const txt=typeof x==='number'?wsShow(c,x):esc(String(x||''));return `<td class="small" data-wt="${i}" style="${TS};${typeof x==='number'?'text-align:right':''}">${i===0&&!txt&&lab<0&&regions.length<=1?'TOTAL':txt}</td>`;}).join('')}<td style="${TS}"></td>`;};
  const nd=Object.keys(WSV.dirty).length;const ndone=W.rows.filter(r=>done(r.d.map((_,i)=>val(r,i)))).length;
  v.innerHTML=`
  <div class="row" style="gap:8px;margin-bottom:10px;flex-wrap:wrap;align-items:center">
@@ -1303,7 +1317,7 @@ function wsSheetView(v,m){
    return `<td class="small" style="${c.e?'background:#eef8f6':''};${typeof x==='number'?'text-align:right':''}">${esc(wsShow(c,x))}</td>`;}).join('')}
   <td class="small muted" style="white-space:nowrap">${r.by?esc(r.by)+'<br>'+fmtD(String(r.at).slice(0,10)):''}</td></tr>`).join('')}
  ${!rows.length?`<tr><td colspan="${cols.length+3}" class="muted" style="text-align:center;padding:24px">No rows match.</td></tr>`:''}
- </tbody></table></div>
+ </tbody>${rows.length?`<tfoot><tr>${wsTotHtml()}</tr></tfoot>`:''}</table></div>
  ${rows.length>WSV.lim?`<div style="text-align:center;margin-top:10px"><button class="btn sm" id="wsMore">Show ${Math.min(200,rows.length-WSV.lim)} more of ${rows.length-WSV.lim} remaining</button></div>`:''}`;
  const rer=()=>wsSheetView(v,m);
  $('#wsBack').onclick=()=>{if(Object.keys(WSV.dirty).length&&!confirm('You have unsaved changes. Leave without saving?'))return;WSV.open=null;WSV.sheet=null;WSV.dirty={};wsLoadList().then(()=>wsView(v,m));};
@@ -1320,12 +1334,13 @@ function wsSheetView(v,m){
  // freeze: header row is always fixed; first N columns (plus # and Region) stay visible when scrolling sideways
  requestAnimationFrame(()=>{const tb=v.querySelector('table.ws');if(!tb)return;const ths=[...tb.querySelectorAll('thead th')];const nFix=1+(regions.length>1?1:0)+frz;let left=0;const lefts=[];
   for(let c=0;c<Math.min(nFix,ths.length);c++){lefts.push(left);left+=ths[c].getBoundingClientRect().width;}
-  tb.querySelectorAll('tr').forEach(tr=>{const cells=tr.children;for(let c=0;c<lefts.length&&c<cells.length;c++){const el=cells[c];el.style.position='sticky';el.style.left=lefts[c]+'px';el.style.zIndex=el.tagName==='TH'?4:2;
+  tb.querySelectorAll('tr').forEach(tr=>{const cells=tr.children;for(let c=0;c<lefts.length&&c<cells.length;c++){const el=cells[c];el.style.position='sticky';el.style.left=lefts[c]+'px';el.style.zIndex=el.tagName==='TH'?4:(el.closest('tfoot')?5:2);
     if(el.tagName==='TD'&&!el.style.background)el.style.background='#fff';if(c===lefts.length-1)el.style.boxShadow='2px 0 0 #cfd8e3';}});
   tb.querySelectorAll('thead th').forEach(th=>{if(!th.style.zIndex)th.style.zIndex=3;});});
- v.querySelectorAll('[data-wr]').forEach(inp=>{inp.onchange=()=>{const r=W.rows.find(x=>x.id===inp.dataset.wr);const i=+inp.dataset.wi;const k=r.id+':'+i;
+ const updTot=()=>{const t=wsTot();v.querySelectorAll('[data-wt]').forEach(td=>{const j=+td.dataset.wt;const x=t[j];if(typeof x==='number'){td.textContent=wsShow(cols[j],x);td.style.textAlign='right';}else if(td.textContent!=='TOTAL')td.textContent=String(x||'');});};
+ v.querySelectorAll('[data-wr]').forEach(inp=>{inp.oninput=inp.onchange=()=>{const r=W.rows.find(x=>x.id===inp.dataset.wr);const i=+inp.dataset.wi;const k=r.id+':'+i;fullC.delete(r.id);
    if(String(inp.value)===String(r.d[i]===undefined?'':r.d[i]))delete WSV.dirty[k];else WSV.dirty[k]=inp.value;
-   const full=wsRowC(cols,cols.map((_,q)=>val(r,q)),r);v.querySelectorAll(`[data-wf^="${r.id}:"]`).forEach(td=>{const j=+td.dataset.wf.split(':')[1];td.textContent=wsShow(cols[j],full[j]);});
+   const full=wsRowC(cols,cols.map((_,q)=>val(r,q)),r);v.querySelectorAll(`[data-wf^="${r.id}:"]`).forEach(td=>{const j=+td.dataset.wf.split(':')[1];td.textContent=wsShow(cols[j],full[j]);});updTot();
    const sb=$('#wsSave');const n=Object.keys(WSV.dirty).length;if(sb){sb.disabled=!n;sb.textContent='💾 Save changes'+(n?` (${n})`:'');}inp.parentElement.style.background=k in WSV.dirty?'#fff4d6':'';};});
  const sv=$('#wsSave');if(sv)sv.onclick=async()=>{const by={};for(const [k,x] of Object.entries(WSV.dirty)){const [id,i]=k.split(':');(by[id]=by[id]||{})[i]=x;}
   try{sv.disabled=true;const j=await api('PUT',`/api/worksheets/${W.id}/rows`,{items:Object.entries(by).map(([id,v_])=>({id,v:v_}))});

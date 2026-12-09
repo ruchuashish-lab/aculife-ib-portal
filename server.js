@@ -194,6 +194,19 @@ app.use('/api', (req, res, next) => {
   if (req.method !== 'GET' && req.get('X-Requested-With') !== 'aculife-ib') return res.status(403).json({ error: 'Forbidden' });
   next();
 });
+// Version of the web page files: an open browser tab compares it and reloads itself after a new deploy,
+// so nobody keeps running an old page against the new server.
+let APP_VER = '';
+function appVer() {
+  if (APP_VER) return APP_VER;
+  try {
+    const h = require('crypto').createHash('sha1');
+    for (const f of [PAGE, WSE_FILE, FW_FILE, ENGINE_FILE]) if (f) h.update(fs.readFileSync(f));
+    APP_VER = h.digest('hex').slice(0, 12);
+  } catch (e) { APP_VER = 'x'; }
+  return APP_VER;
+}
+app.use('/api', (req, res, next) => { res.setHeader('X-App-Ver', appVer()); next(); });
 
 const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false,
   message: { error: 'Too many sign-in attempts. Please wait 15 minutes and try again.' } });
@@ -726,13 +739,15 @@ app.post('/api/worksheets', auth, wrap(async (req, res) => {
   const ci = Number.isInteger(+b.countryCol) && +b.countryCol >= 0 ? +b.countryCol : -1, ri = Number.isInteger(+b.regionCol) && +b.regionCol >= 0 ? +b.regionCol : -1;
   if (ci < 0 && ri < 0) return bad(res, 'Choose the Country (or Region) column so each region sees its own rows');
   const MAP = wsMapper(await getSettings());
-  const out = []; let seq = 0; const unm = new Set();
+  const out = []; let seq = 0; const unm = new Set(); const bottom = [];
   for (let k = hr + 1; k < sh.rows.length; k++) {
     const r = sh.rows[k];
     const vals = head.map((_, i) => (r[i] === undefined ? '' : r[i]));
     if (!vals.some(wsFilled)) continue;
     const cv = ci >= 0 ? str(vals[ci], 80) : ''; const rv = ri >= 0 ? str(vals[ri], 80) : '';
-    if (!cv && vals.some(x => /^\s*(grand\s+)?total\b/i.test(String(x)))) continue; // skip total lines
+    if (!cv && vals.some(x => /^\s*(grand\s+)?total\b/i.test(String(x)))) { // TOTAL line: kept (with its formulas) for the totals in the portal and the download
+      if (bottom.length < 5) { const cells = {}; vals.forEach((v, i) => { const f = sh.fx[k] && sh.fx[k][i]; if (f || wsFilled(v)) cells[i] = f ? { f, v } : { v }; }); bottom.push({ cells, or: k + 1 }); }
+      continue; }
     let region = (rv && MAP.region(rv)) || (cv && MAP.country(cv)) || '';
     if (!region) { region = 'Unmapped'; unm.add(cv || '(blank)'); }
     const fxr = {}; if (sh.fx[k]) for (const [ci2, f] of Object.entries(sh.fx[k])) if (+ci2 < head.length && !cols[+ci2].e) fxr[ci2] = f;
@@ -740,7 +755,7 @@ app.post('/api/worksheets', auth, wrap(async (req, res) => {
   }
   if (!out.length) return bad(res, 'No data rows found under the header row');
   if (out.length > 20000) return bad(res, 'Too many rows (max 20,000 per working sheet)');
-  const meta = { cols, top, countryCol: ci, regionCol: ri, file: P.file, sheet: sh.name, instructions: str(b.instructions, 3000), due: isDate(b.due) ? b.due : '', unmapped: [...unm].slice(0, 50) };
+  const meta = { cols, top, bottom, countryCol: ci, regionCol: ri, file: P.file, sheet: sh.name, instructions: str(b.instructions, 3000), due: isDate(b.due) ? b.due : '', unmapped: [...unm].slice(0, 50) };
   const w = await q('INSERT INTO worksheets(title,meta,created_by) VALUES($1,$2,$3) RETURNING id', [str(b.title, 160) || P.file || 'Working sheet', JSON.stringify(meta), req.user.login_id]);
   const id = w.rows[0].id;
   for (let i = 0; i < out.length; i += 1000) {
