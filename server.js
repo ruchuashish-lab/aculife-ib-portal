@@ -75,6 +75,8 @@ async function migrate() {
     id SERIAL PRIMARY KEY, ws_id INTEGER NOT NULL REFERENCES worksheets(id) ON DELETE CASCADE, seq INTEGER NOT NULL,
     region TEXT NOT NULL, country TEXT, data JSONB NOT NULL, updated_by TEXT, updated_at TIMESTAMPTZ)`);
   await q('CREATE INDEX IF NOT EXISTS ws_rows_ws ON ws_rows(ws_id, region)');
+  await q('ALTER TABLE ws_rows ADD COLUMN IF NOT EXISTS fx JSONB');
+  await q('ALTER TABLE ws_rows ADD COLUMN IF NOT EXISTS orow INTEGER');
   await q(`CREATE TABLE IF NOT EXISTS fieldwork(
     id SERIAL PRIMARY KEY, region TEXT NOT NULL, data JSONB NOT NULL, created_by TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
@@ -649,43 +651,12 @@ const wsCell = v => {
   return String(v).slice(0, 2000);
 };
 const wnorm = s => String(s == null ? '' : s).toUpperCase().replace(/\s+/g, ' ').trim();
-function wsGuessHeader(rows) { for (let i = 0; i < Math.min(rows.length, 15); i++) { if ((rows[i] || []).filter(x => x !== '' && x !== null).length >= 2) return i; } return 0; }
+function wsGuessHeader(rows) { if (WSE) return WSE.guessHeader(rows); for (let i = 0; i < Math.min(rows.length, 15); i++) { if ((rows[i] || []).filter(x => x !== '' && x !== null).length >= 2) return i; } return 0; }
 const wsFilled = v => v !== '' && v !== null && v !== undefined;
-// Same-row Excel formulas (e.g. =L2+O2, =IF(K2=0,"",L2/K2)) are kept as live column formulas.
-const WS_COLN = s => { let n = 0; for (const ch of s) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; };
-const WS_COLL = n => { let s = ''; n++; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };
-function wsTemplate(f, rowNo) {
-  let ok = true;
-  const t = String(f).replace(/^=/, '').replace(/(\$?)([A-Z]{1,3})(\$?)(\d+)(?![\d(])/g, (m, a, c, b, r) => { if (+r !== rowNo) ok = false; return `[[${WS_COLN(c)}]]`; });
-  if (!ok || /!|:/.test(t) || t.length > 400) return null;
-  return wsCompile(t) ? t : null;
-}
-const WS_FN_CACHE = new Map();
-function wsCompile(t) {
-  if (WS_FN_CACHE.has(t)) return WS_FN_CACHE.get(t);
-  let fn = null;
-  try {
-    const strs = []; let e = t.replace(/"([^"]*)"/g, (m, x) => { strs.push(x); return `\u0001${strs.length - 1}\u0001`; });
-    e = e.replace(/\[\[(\d+)\]\]/g, '__v($1)').replace(/<>/g, '!=').replace(/([^<>!=])=(?!=)/g, '$1==').replace(/\^/g, '**').replace(/&/g, '+')
-      .replace(/\b(IFERROR|IF|AND|OR|ROUND|ABS|SUM|MIN|MAX|NOT)\s*\(/gi, (m, n) => `__${n.toUpperCase()}(`);
-    const chk = e.replace(/__v\(\d+\)/g, '').replace(/__(IFERROR|IF|AND|OR|ROUND|ABS|SUM|MIN|MAX|NOT)\(/g, '(').replace(/\u0001\d+\u0001/g, '');
-    if (/[^0-9.+\-*\/()<>=!, ]/.test(chk)) throw new Error('unsupported');
-    e = e.replace(/\u0001(\d+)\u0001/g, (m, i) => JSON.stringify(strs[+i]));
-    fn = new Function('__v', '__IF', '__IFERROR', '__AND', '__OR', '__ROUND', '__ABS', '__SUM', '__MIN', '__MAX', '__NOT', `return (${e});`);
-  } catch (err) { fn = null; }
-  WS_FN_CACHE.set(t, fn); return fn;
-}
-function wsEval(t, d) {
-  const fn = wsCompile(t); if (!fn) return '';
-  const v = i => { const x = d[i]; if (x === '' || x === null || x === undefined) return 0; if (typeof x === 'number') return x; const n = Number(x); return isNaN(n) ? x : n; };
-  const num = a => [].concat(...a).map(Number).filter(x => !isNaN(x));
-  try {
-    const r = fn(v, (c, a, b) => (c ? a : b === undefined ? false : b), (a, b) => (typeof a === 'number' && !isFinite(a) ? b : a), (...a) => a.every(Boolean), (...a) => a.some(Boolean),
-      (x, n) => Math.round(x * 10 ** (n || 0)) / 10 ** (n || 0), Math.abs, (...a) => num(a).reduce((p, q) => p + q, 0), (...a) => Math.min(...num(a)), (...a) => Math.max(...num(a)), x => !x);
-    if (typeof r === 'number') return isFinite(r) ? Math.round(r * 1e6) / 1e6 : '';
-    return r === true ? 'TRUE' : r === false ? 'FALSE' : r;
-  } catch (e) { return ''; }
-}
+// Formulas are handled by the shared Working Sheets engine (public/worksheet-engine.js)
+const WSE_FILE = findFile('worksheet-engine.js');
+let WSE = null; try { WSE = WSE_FILE ? require(WSE_FILE) : null; } catch (e) { console.error('worksheet-engine.js could not be loaded', e.message); }
+if (!WSE) console.error('worksheet-engine.js not found – upload public/worksheet-engine.js to GitHub. Working Sheets will not keep formulas.');
 // tolerant name key: accents, case, punctuation, "&"/"and", "Republic"/"Rep." and "The" ignored
 const wsKey = s => String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/&/g, ' AND ')
   .replace(/\bREPUBLICA?\b|\bREP\b\.?/g, 'REP').replace(/\bTHE\b/g, '').replace(/[^A-Z0-9]/g, '');
@@ -710,12 +681,18 @@ app.post('/api/worksheets/parse', auth, express.raw({ type: () => true, limit: '
   const sheets = [];
   wb.eachSheet(ws => {
     if (ws.state && ws.state !== 'visible') return;
-    const rows = []; const fx = {}; const maxC = Math.min(ws.columnCount || 0, 80);
+    const rows = []; const fx = {}; const fmt = {}; const maxC = Math.min(ws.columnCount || 0, 80);
     ws.eachRow({ includeEmpty: true }, (row, n) => { if (n > 20001) return; const a = [];
-      for (let c = 1; c <= maxC; c++) { const v = row.getCell(c).value; a.push(wsCell(v)); if (v && typeof v === 'object' && (v.formula || v.sharedFormula) && n <= 60) { fx[n - 1] = fx[n - 1] || {}; fx[n - 1][c - 1] = v.formula || null; } }
+      for (let c = 1; c <= maxC; c++) {
+        const cell = row.getCell(c); const v = cell.value; a.push(wsCell(v));
+        let f = null; try { f = cell.formula || (v && typeof v === 'object' && v.formula) || null; } catch (e) { f = null; }
+        if (f) { (fx[n - 1] = fx[n - 1] || {})[c - 1] = String(f).slice(0, 1000); }
+        if (n <= 60 && cell.numFmt && cell.numFmt !== 'General') (fmt[n - 1] = fmt[n - 1] || {})[c - 1] = cell.numFmt;
+      }
       rows[n - 1] = a; });
     for (let i = 0; i < rows.length; i++) if (!rows[i]) rows[i] = [];
-    if (rows.length) sheets.push({ name: ws.name, rows, fx });
+    const widths = []; for (let c = 1; c <= maxC; c++) { const w = ws.getColumn(c).width; widths.push(w ? Math.min(60, Math.round(w)) : null); }
+    if (rows.length) sheets.push({ name: ws.name, rows, fx, fmt, widths });
   });
   if (!sheets.length) return bad(res, 'The workbook has no data');
   const token = crypto.randomBytes(12).toString('hex');
@@ -737,29 +714,37 @@ app.post('/api/worksheets', auth, wrap(async (req, res) => {
   head = head.slice(0, width);
   const extra = (Array.isArray(b.addCols) ? b.addCols : []).map(x => str(x, 120)).filter(Boolean).slice(0, 20);
   const cols = [...head.map((n, i) => ({ n, e: (b.editable || []).map(Number).includes(i) })), ...extra.map(n => ({ n, e: true, added: true }))];
-  // live formulas: first data row below the header that has a formula in that column
-  head.forEach((_, i) => { if (cols[i].e) return; for (let k = hr + 1; k < Math.min(sh.rows.length, hr + 40); k++) { const f = sh.fx && sh.fx[k] && sh.fx[k][i]; if (f) { const t = wsTemplate(f, k + 1); if (t) cols[i].f = t; break; } } });
+  // formulas, number formats and widths from the uploaded sheet
+  head.forEach((_, i) => {
+    if (!cols[i].e) for (let k = hr + 1; k < sh.rows.length; k++) { if (sh.fx[k] && sh.fx[k][i]) { cols[i].f = true; break; } }
+    for (let k = hr + 1; k < Math.min(sh.rows.length, hr + 6); k++) { const f = sh.fmt && sh.fmt[k] && sh.fmt[k][i]; if (f) { cols[i].fmt = f; break; } }
+    if (sh.widths && sh.widths[i]) cols[i].w = sh.widths[i];
+  });
+  // rows above the header (e.g. SUBTOTAL totals) are kept with their formulas
+  const top = []; for (let k = 0; k < hr; k++) { const cells = {}; (sh.rows[k] || []).slice(0, head.length).forEach((v, i) => { const f = sh.fx[k] && sh.fx[k][i]; if (f || wsFilled(v)) cells[i] = f ? { f, v } : { v }; }); top.push({ cells }); }
   if (!cols.some(c => c.e)) return bad(res, 'Tick at least one column the team must fill (or add a new column)');
   const ci = Number.isInteger(+b.countryCol) && +b.countryCol >= 0 ? +b.countryCol : -1, ri = Number.isInteger(+b.regionCol) && +b.regionCol >= 0 ? +b.regionCol : -1;
   if (ci < 0 && ri < 0) return bad(res, 'Choose the Country (or Region) column so each region sees its own rows');
   const MAP = wsMapper(await getSettings());
   const out = []; let seq = 0; const unm = new Set();
-  for (const r of sh.rows.slice(hr + 1)) {
+  for (let k = hr + 1; k < sh.rows.length; k++) {
+    const r = sh.rows[k];
     const vals = head.map((_, i) => (r[i] === undefined ? '' : r[i]));
     if (!vals.some(wsFilled)) continue;
     const cv = ci >= 0 ? str(vals[ci], 80) : ''; const rv = ri >= 0 ? str(vals[ri], 80) : '';
     if (!cv && vals.some(x => /^\s*(grand\s+)?total\b/i.test(String(x)))) continue; // skip total lines
     let region = (rv && MAP.region(rv)) || (cv && MAP.country(cv)) || '';
     if (!region) { region = 'Unmapped'; unm.add(cv || '(blank)'); }
-    out.push({ s: seq++, r: region, c: cv || '', d: [...vals, ...extra.map(() => '')] });
+    const fxr = {}; if (sh.fx[k]) for (const [ci2, f] of Object.entries(sh.fx[k])) if (+ci2 < head.length && !cols[+ci2].e) fxr[ci2] = f;
+    out.push({ s: seq++, r: region, c: cv || '', d: [...vals, ...extra.map(() => '')], f: Object.keys(fxr).length ? fxr : null, o: k + 1 });
   }
   if (!out.length) return bad(res, 'No data rows found under the header row');
   if (out.length > 20000) return bad(res, 'Too many rows (max 20,000 per working sheet)');
-  const meta = { cols, countryCol: ci, regionCol: ri, file: P.file, sheet: sh.name, instructions: str(b.instructions, 3000), due: isDate(b.due) ? b.due : '', unmapped: [...unm].slice(0, 50) };
+  const meta = { cols, top, countryCol: ci, regionCol: ri, file: P.file, sheet: sh.name, instructions: str(b.instructions, 3000), due: isDate(b.due) ? b.due : '', unmapped: [...unm].slice(0, 50) };
   const w = await q('INSERT INTO worksheets(title,meta,created_by) VALUES($1,$2,$3) RETURNING id', [str(b.title, 160) || P.file || 'Working sheet', JSON.stringify(meta), req.user.login_id]);
   const id = w.rows[0].id;
   for (let i = 0; i < out.length; i += 1000) {
-    await q(`INSERT INTO ws_rows(ws_id,seq,region,country,data) SELECT $1,(e->>'s')::int,e->>'r',e->>'c',e->'d' FROM jsonb_array_elements($2::jsonb) e`, [id, JSON.stringify(out.slice(i, i + 1000))]);
+    await q(`INSERT INTO ws_rows(ws_id,seq,region,country,data,fx,orow) SELECT $1,(e->>'s')::int,e->>'r',e->>'c',e->'d',NULLIF(e->'f','null'::jsonb),(e->>'o')::int FROM jsonb_array_elements($2::jsonb) e`, [id, JSON.stringify(out.slice(i, i + 1000))]);
   }
   WS_PARSED.delete(String(b.token));
   res.json({ ok: true, id: String(id), rows: out.length, unmapped: meta.unmapped });
@@ -796,7 +781,7 @@ app.get('/api/worksheets/:id', auth, wrap(async (req, res) => {
   const w = await wsLoad(req, res); if (!w) return;
   const rows = await wsRows(req.user, w.id);
   if (!isAdmin(req.user) && !rows.length) return bad(res, 'Working sheet not found', 404);
-  res.json({ ...wsOut(w), rows: rows.map(r => ({ id: String(r.id), region: r.region, country: r.country, d: parse(r.data), by: r.updated_by, at: r.updated_at })) });
+  res.json({ ...wsOut(w), rows: rows.map(r => ({ id: String(r.id), region: r.region, country: r.country, d: parse(r.data), fx: r.fx ? parse(r.fx) : undefined, or: r.orow || undefined, by: r.updated_by, at: r.updated_at })) });
 }));
 app.put('/api/worksheets/:id/rows', auth, wrap(async (req, res) => {
   const w = await wsLoad(req, res); if (!w) return;
@@ -848,31 +833,9 @@ app.get('/api/worksheets/:id/export.xlsx', auth, wrap(async (req, res) => {
   if (reg && reg !== 'ALL') rows = rows.filter(r => r.region === reg);
   if (cty && cty !== 'ALL') rows = rows.filter(r => wnorm(r.country) === wnorm(cty));
   if (!isAdmin(req.user) && !rows.length) return bad(res, 'Working sheet not found', 404);
-  const ExcelJS = require('exceljs'); const wb = new ExcelJS.Workbook(); wb.creator = 'Aculife-IB Portal';
-  const ws = wb.addWorksheet((meta.sheet || 'Sheet1').slice(0, 31).replace(/[\\\/\?\*\[\]:]/g, '-'), { views: [{ state: 'frozen', ySplit: 1 }] });
-  const head = [...meta.cols.map(c => c.n), 'Region (portal)', 'Last updated by', 'Last updated on', 'Complete?'];
-  const hr = ws.addRow(head);
-  hr.eachCell((c, i) => { const col = meta.cols[i - 1]; c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; c.alignment = { wrapText: true, vertical: 'middle' };
-    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: col && col.e ? 'FF0F8B8D' : 'FF0B2A4A' } }; });
-  hr.height = 30;
-  for (const r of rows) {
-    const d = parse(r.data);
-    const xr = ws.rowCount + 1;
-    const full = d.slice(); for (let p = 0; p < 3; p++) meta.cols.forEach((c, i) => { if (c.f) full[i] = wsEval(c.f, full); });
-    const vals = meta.cols.map((c, i) => { if (c.f) { const res = full[i]; return { formula: c.f.replace(/\[\[(\d+)\]\]/g, (m, k) => WS_COLL(+k) + xr), result: res === '' ? undefined : res }; } const v = d[i]; if (typeof v === 'number') return v; if (typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v) && v.length < 16) return +v; if (isDate(v)) return new Date(v + 'T00:00:00Z'); return v; });
-    const row = ws.addRow([...vals, r.region, r.updated_by || '', r.updated_at ? new Date(r.updated_at) : '', wsDone(meta, d) ? 'Yes' : 'No']);
-    meta.cols.forEach((c, i) => { const cell = row.getCell(i + 1); if (cell.value instanceof Date) cell.numFmt = 'dd-mmm-yyyy'; if (c.e) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEAF6F4' } }; });
-    const uc = row.getCell(meta.cols.length + 3); if (uc.value instanceof Date) uc.numFmt = 'dd-mmm-yyyy hh:mm';
-  }
-  head.forEach((h, i) => { ws.getColumn(i + 1).width = Math.min(40, Math.max(10, String(h).length + 2)); });
-  ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: head.length } };
-  // progress sheet
-  const s = wb.addWorksheet('Progress'); s.addRow([w.title]).font = { bold: true, size: 13 };
-  if (meta.due) s.addRow(['Due date', meta.due]); s.addRow([]);
-  const ph = s.addRow(['Region', 'Rows', 'Complete', 'Pending', '% complete']); ph.eachCell(c => { c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0B2A4A' } }; });
-  const by = {}; for (const r of rows) { by[r.region] = by[r.region] || [0, 0]; by[r.region][0]++; if (wsDone(meta, parse(r.data))) by[r.region][1]++; }
-  for (const [k, [n, d]] of Object.entries(by).sort()) { const x = s.addRow([k, n, d, n - d, n ? d / n : 0]); x.getCell(5).numFmt = '0%'; }
-  s.getColumn(1).width = 24;
+  if (!WSE) return bad(res, 'Working Sheets Excel is not available – worksheet-engine.js is missing on the server', 500);
+  const ExcelJS = require('exceljs');
+  const wb = await WSE.toXlsx(ExcelJS, { title: w.title, meta }, rows.map(r => ({ region: r.region, d: parse(r.data), fx: r.fx ? parse(r.fx) : null, or: r.orow, by: r.updated_by, at: r.updated_at })));
   const name = `Aculife-IB_${w.title.replace(/[^A-Za-z0-9]+/g, '_').slice(0, 50)}_${(reg && reg !== 'ALL' ? reg : isAdmin(req.user) ? 'All' : (await regionsFor(req.user))[0]).replace(/\s+/g, '_')}_${istDate()}.xlsx`;
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader('Content-Disposition', `attachment; filename="${name}"`);
@@ -1188,7 +1151,7 @@ app.get('/healthz', (req, res) => res.send('ok'));
 app.get('/vendor/jspdf.js', (req, res) => res.sendFile(path.join(__dirname, 'node_modules/jspdf/dist/jspdf.umd.min.js')));
 app.get('/vendor/jspdf-autotable.js', (req, res) => res.sendFile(path.join(__dirname, 'node_modules/jspdf-autotable/dist/jspdf.plugin.autotable.min.js')));
 // Phone / desktop app install files (manifest, service worker, icons) – found wherever they were uploaded.
-const APP_FILES = { '/fieldwork-engine.js': 'text/javascript', '/manifest.webmanifest': 'application/manifest+json', '/sw.js': 'text/javascript', '/icon-192.png': 'image/png', '/icon-512.png': 'image/png', '/icon-maskable-512.png': 'image/png', '/apple-touch-icon.png': 'image/png' };
+const APP_FILES = { '/fieldwork-engine.js': 'text/javascript', '/worksheet-engine.js': 'text/javascript', '/manifest.webmanifest': 'application/manifest+json', '/sw.js': 'text/javascript', '/icon-192.png': 'image/png', '/icon-512.png': 'image/png', '/icon-maskable-512.png': 'image/png', '/apple-touch-icon.png': 'image/png' };
 for (const [route, type] of Object.entries(APP_FILES)) {
   const file = findFile(route.slice(1));
   if (!file) { console.error(route.slice(1) + ' not found – upload it inside the public folder to enable "Install app".'); continue; }
