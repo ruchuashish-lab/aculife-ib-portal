@@ -530,9 +530,9 @@ function openNote(id){
   </div>
  </div>
  ${finalable?`<div class="card" style="margin-top:14px;border-color:var(--teal)"><h2>Record final approval (after CEO's paper approval)</h2>
-  <p class="muted small" style="margin-top:-6px">Print this note, get the signature on paper, scan it, then upload the scan and record the final approval here.</p>
+  <p class="muted small" style="margin-top:-6px">Record the final approval here. The signed scan can be attached now, or uploaded later by the person who raised the note.</p>
   <div class="fg"><label class="f">CEO approval date<input type="date" id="cd" value="${today()}"></label><label class="f">Reference / file no. (optional)<input id="crf"></label><label class="f w2">Remarks (optional)<input id="crm"></label>
-  <label class="f w4">Signed copy (scan / photo of the signed note – PDF, JPG or PNG, max 15 MB)<input type="file" id="cscan" accept="application/pdf,image/jpeg,image/png"></label></div>
+  <label class="f w4">Signed copy (optional – PDF, JPG or PNG, max 15 MB)<input type="file" id="cscan" accept="application/pdf,image/jpeg,image/png"></label></div>
   <div class="row" style="margin-top:10px"><button class="btn p" id="fin">✓ Mark as finally approved</button></div></div>`:''}
  ${approvable?`<div class="card" style="margin-top:14px"><h2>Your action</h2>
   <label class="f">Comment (optional; required to return or reject)<textarea id="cm" style="min-height:60px"></textarea></label>
@@ -555,7 +555,6 @@ function openNote(id){
  const fin=el.querySelector('#fin');if(fin)fin.onclick=async()=>{
   const cd=el.querySelector('#cd').value;if(!cd){toast('Enter the CEO approval date',true);return;}
   const sf=el.querySelector('#cscan').files[0];
-  if(!sf&&!(n.files||[]).length&&!fin.dataset.warn){fin.dataset.warn=1;toast('No signed scan attached. Attach it, or click again to finish without it.',true);return;}
   fin.disabled=true;
   if(sf&&!(await uploadScan(id,sf))){fin.disabled=false;return;}
   if(await safe(api('POST','/api/notes/'+id+'/action',{action:'final',ceoDate:cd,ceoRef:el.querySelector('#crf').value.trim(),comment:el.querySelector('#crm').value.trim()}),'Marked as finally approved')){el.remove();modalOpen=false;render();}
