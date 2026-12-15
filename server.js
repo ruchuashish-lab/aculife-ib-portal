@@ -83,6 +83,12 @@ async function migrate() {
   await q(`CREATE TABLE IF NOT EXISTS note_files(
     id SERIAL PRIMARY KEY, note_id INTEGER NOT NULL, filename TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL,
     data BYTEA NOT NULL, uploaded_by TEXT, uploaded_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+  await q(`CREATE TABLE IF NOT EXISTS price_approvals(
+    id SERIAL PRIMARY KEY, kind TEXT NOT NULL, region TEXT NOT NULL, status TEXT NOT NULL, data JSONB NOT NULL,
+    created_by TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+  await q(`CREATE TABLE IF NOT EXISTS pa_files(
+    id SERIAL PRIMARY KEY, pa_id INTEGER NOT NULL, filename TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL,
+    data BYTEA NOT NULL, uploaded_by TEXT, uploaded_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
 }
 
 // Turn an old one-row-per-partner priority row (task/status in the row) into a partner + task line.
@@ -402,7 +408,7 @@ app.post('/api/notes/:id/action', auth, wrap(async (req, res) => {
     status = { approve: 'Approved', return: 'Returned', reject: 'Rejected' }[a];
     label = { approve: 'Approved', return: 'Returned for changes', reject: 'Rejected' }[a];
   } else if (a === 'final') {
-    if (!isSuper(req.user)) return bad(res, 'Only the super-admin can record final approval', 403);
+    if (!isAdmin(req.user)) return bad(res, 'Only an admin can record final approval', 403);
     if (n.status !== 'Approved') return bad(res, 'Approve the note first');
     const cd = str(req.body.ceoDate, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(cd)) return bad(res, 'Enter the CEO approval date');
@@ -452,6 +458,173 @@ app.delete('/api/notes/:id/files/:fid', auth, wrap(async (req, res) => {
   const data = parse(n.data);
   data.trail = [...(data.trail || []), { action: `Signed copy removed: ${f.filename}`, by: req.user.login_id, at: new Date().toISOString() }];
   await q('UPDATE notes SET data=$1 WHERE id=$2', [JSON.stringify(data), n.id]);
+  res.json({ ok: true });
+}));
+
+/* ------------------------------------------------------------------ */
+/* Price approvals: Trade (live), Price Changes and Tender (to come)   */
+/* Same sign-off as approval notes: Submitted -> Approved (admin) -> Final (CEO, recorded by super-admin) */
+/* ------------------------------------------------------------------ */
+const PAE = require(findFile('pa-engine.js') || './pa-engine.js');
+const paOut = (r, files) => ({ ...parse(r.data), id: String(r.id), kind: r.kind, region: r.region, status: r.status, createdBy: r.created_by, files: files || [] });
+async function nextPaNo(kind) {
+  const y = new Date().getFullYear(); const pre = `${PAE.KINDS[kind].prefix}/${y}/`;
+  const r = await q('SELECT data FROM price_approvals WHERE kind=$1', [kind]); let max = 0;
+  for (const row of r.rows) { const no = String(parse(row.data).no || ''); const m = /(\d+)$/.exec(no); if (m && no.startsWith(pre)) max = Math.max(max, +m[1]); }
+  return pre + String(max + 1).padStart(3, '0');
+}
+function cleanPa(body) {
+  const o = {};
+  for (const k of PAE.TEXT) o[k] = str(body[k], k === 'remarks' ? 2000 : 300);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(o.date)) o.date = '';
+  for (const [k, list] of Object.entries(PAE.LISTS)) if (!list.includes(o[k])) o[k] = '';
+  const nn = v => { const x = PAE.n(v); return x === null ? '' : x; };
+  o.fx = nn(body.fx); o.freight = nn(body.freight);
+  o.lines = (Array.isArray(body.lines) ? body.lines : []).slice(0, PAE.MAX_LINES).map(l => {
+    const x = {}; l = l || {};
+    for (const k of PAE.LINE_FIELDS) x[k] = PAE.LINE_NUM.includes(k) ? nn(l[k]) : str(l[k], k === 'generic' ? 250 : 80);
+    for (const [k, list] of Object.entries(PAE.LINE_LISTS)) if (!list.includes(x[k])) x[k] = '';
+    if (x.generic && PA_GEN.has(x.generic.toLowerCase())) { const g = PA_GEN.get(x.generic.toLowerCase()); x.generic = g[0]; if (g[1]) x.mfg = g[1]; if (g[2]) x.volume = g[2]; }
+    return x;
+  }).filter(PAE.lineUsed);
+  return o;
+}
+// generic names with Mfg unit and volume (from the "Generic Name" sheet) – pa-generics.json
+const PA_GEN = new Map();
+try { for (const g of JSON.parse(fs.readFileSync(findFile('pa-generics.json'), 'utf8'))) PA_GEN.set(String(g[0]).toLowerCase(), g); } catch (e) { console.warn('pa-generics.json not found – generic list is empty'); }
+function paCheck(o, submit) {
+  if (!o.country) return 'Select the country';
+  if (!o.distributor) return 'Enter the name of the distributor';
+  if (submit) {
+    const m = PAE.missing(o); if (m) return `Please fill: ${m}`;
+    const bad_ = o.lines.findIndex(l => !PA_GEN.has(String(l.generic).toLowerCase()));
+    if (PA_GEN.size && bad_ >= 0) return `Product ${bad_ + 1}: choose the generic name from the list`;
+  }
+  return '';
+}
+async function loadPa(req, res) {
+  const r = await q('SELECT * FROM price_approvals WHERE id=$1', [parseInt(req.params.id, 10) || 0]);
+  const n = r.rows[0];
+  if (!n || !(await recordGate(req.user))(n.region, n.created_by)) { bad(res, 'Price approval not found', 404); return null; }
+  return n;
+}
+app.get('/api/pa/generics', auth, (req, res) => { res.setHeader('Cache-Control', 'private, max-age=3600'); res.json([...PA_GEN.values()]); });
+app.get('/api/pa', auth, wrap(async (req, res) => {
+  const see = await recordGate(req.user);
+  const r = await q('SELECT * FROM price_approvals ORDER BY created_at DESC');
+  const fl = (await q('SELECT id,pa_id,filename,mime,size,uploaded_by,uploaded_at FROM pa_files ORDER BY id')).rows;
+  const by = {}; for (const f of fl) (by[f.pa_id] = by[f.pa_id] || []).push({ id: String(f.id), filename: f.filename, mime: f.mime, size: f.size, by: f.uploaded_by, at: f.uploaded_at });
+  res.json(r.rows.filter(x => see(x.region, x.created_by)).map(x => paOut(x, by[x.id])));
+}));
+app.post('/api/pa', auth, wrap(async (req, res) => {
+  const kind = str(req.body.kind, 10);
+  if (!PAE.KINDS[kind] || !PAE.KINDS[kind].ready) return bad(res, 'This price approval type is not available yet');
+  const o = cleanPa(req.body || {}); const submit = !!req.body.submit;
+  const region = (await getSettings()).countries[o.country];
+  if (!region) return bad(res, 'Select a valid country');
+  if (!(await regionsFor(req.user)).includes(region)) return bad(res, 'You cannot raise price approvals for that country', 403);
+  const err = paCheck(o, submit); if (err) return bad(res, err);
+  o.no = await nextPaNo(kind);
+  const now = new Date().toISOString();
+  o.trail = [{ action: submit ? 'Submitted for approval' : 'Created draft', by: req.user.login_id, at: now }];
+  o.createdAt = now; o.updatedAt = now; o.updatedBy = req.user.login_id;
+  const r = await q('INSERT INTO price_approvals(kind,region,status,data,created_by) VALUES($1,$2,$3,$4,$5) RETURNING *',
+    [kind, region, submit ? 'Submitted' : 'Draft', JSON.stringify(o), req.user.login_id]);
+  res.json(paOut(r.rows[0]));
+}));
+app.put('/api/pa/:id', auth, wrap(async (req, res) => {
+  const n = await loadPa(req, res); if (!n) return;
+  if (!['Draft', 'Returned'].includes(n.status)) return bad(res, 'Only drafts or returned requests can be edited');
+  if (n.created_by !== req.user.login_id && !isAdmin(req.user)) return bad(res, 'Only the person who raised this request can edit it', 403);
+  const o = cleanPa(req.body || {}); const submit = !!req.body.submit;
+  const region = (await getSettings()).countries[o.country];
+  if (!region || !(await regionsFor(req.user)).includes(region)) return bad(res, 'Select a valid country in your region');
+  const err = paCheck(o, submit); if (err) return bad(res, err);
+  const old = parse(n.data); const now = new Date().toISOString(); const trail = [...(old.trail || [])];
+  if (submit) trail.push({ action: 'Submitted for approval', by: req.user.login_id, at: now });
+  const data = { ...old, ...o, no: old.no, trail, updatedAt: now, updatedBy: req.user.login_id };
+  const r = await q('UPDATE price_approvals SET region=$1,status=$2,data=$3,updated_at=NOW() WHERE id=$4 RETURNING *', [region, submit ? 'Submitted' : n.status, JSON.stringify(data), n.id]);
+  res.json(paOut(r.rows[0]));
+}));
+app.delete('/api/pa/:id', auth, wrap(async (req, res) => {
+  const n = await loadPa(req, res); if (!n) return;
+  const own = n.created_by === req.user.login_id && ['Draft', 'Returned'].includes(n.status);
+  if (!own && !isSuper(req.user)) return bad(res, 'You cannot delete this request', 403);
+  await q('DELETE FROM pa_files WHERE pa_id=$1', [n.id]); await q('DELETE FROM price_approvals WHERE id=$1', [n.id]);
+  res.json({ ok: true });
+}));
+app.post('/api/pa/:id/action', auth, wrap(async (req, res) => {
+  const n = await loadPa(req, res); if (!n) return;
+  const a = str(req.body.action, 20), comment = str(req.body.comment, 2000);
+  const data = parse(n.data); const now = new Date().toISOString(); let status, label;
+  if (['approve', 'return', 'reject'].includes(a)) {
+    if (!isAdmin(req.user)) return bad(res, 'Only an admin can approve', 403);
+    if (n.status !== 'Submitted') return bad(res, 'This request is not waiting for approval');
+    if (a !== 'approve' && !comment) return bad(res, 'Please add a comment');
+    status = { approve: 'Approved', return: 'Returned', reject: 'Rejected' }[a];
+    label = { approve: 'Approved', return: 'Returned for changes', reject: 'Rejected' }[a];
+  } else if (a === 'final') {
+    if (!isAdmin(req.user)) return bad(res, 'Only an admin can record final approval', 403);
+    if (n.status !== 'Approved') return bad(res, 'Approve the request first');
+    const cd = str(req.body.ceoDate, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(cd)) return bad(res, 'Enter the CEO approval date');
+    const [y, m, d] = cd.split('-'); status = 'Final';
+    label = `Finally approved (CEO approval dated ${d}-${m}-${y})`;
+    data.ceoDate = cd; data.ceoRef = str(req.body.ceoRef, 100); data.ceoRemarks = comment;
+  } else return bad(res, 'Unknown action');
+  data.trail = [...(data.trail || []), { action: label, by: req.user.login_id, at: now, comment, step: status }];
+  data.updatedAt = now; data.updatedBy = req.user.login_id;
+  const r = await q('UPDATE price_approvals SET status=$1,data=$2,updated_at=NOW() WHERE id=$3 RETURNING *', [status, JSON.stringify(data), n.id]);
+  res.json(paOut(r.rows[0]));
+}));
+// Print: the request filled into the Excel format (pa-trade-template.xlsx)
+const PA_STATUS = { Draft: 'Draft', Submitted: 'Pending approval', Approved: 'Approved', Final: 'Finally approved (CEO)', Returned: 'Returned for changes', Rejected: 'Rejected' };
+app.get('/api/pa/:id/xlsx', auth, wrap(async (req, res) => {
+  const n = await loadPa(req, res); if (!n) return;
+  const tpl = findFile(`pa-${n.kind}-template.xlsx`);
+  if (!tpl) return bad(res, `The Excel format pa-${n.kind}-template.xlsx is missing on the server – upload it with the other portal files`, 500);
+  const d = parse(n.data);
+  const ap = [...(d.trail || [])].reverse().find(t => t.step === 'Final' || t.step === 'Approved');
+  const buf = await PAE.toXlsx(require('exceljs'), fs.readFileSync(tpl), d, { no: d.no, status: PA_STATUS[n.status] || n.status, approved: ap ? `${ap.action} by ${ap.by} on ${String(ap.at).slice(0, 10).split('-').reverse().join('-')}` : '' });
+  const name = `${String(d.no || 'Price-Approval').replace(/[^\w-]+/g, '-')}_${String(d.distributor || '').replace(/[^\w-]+/g, '-').slice(0, 40)}.xlsx`;
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="${name}"`);
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.send(Buffer.from(buf));
+}));
+// Signed copies (any user who can see the request may upload once it is approved)
+app.post('/api/pa/:id/files', auth, express.raw({ type: Object.keys(FILE_TYPES), limit: '15mb' }), wrap(async (req, res) => {
+  const n = await loadPa(req, res); if (!n) return;
+  if (!['Approved', 'Final'].includes(n.status)) return bad(res, 'Upload the signed copy after the request is approved');
+  const mime = (req.get('Content-Type') || '').split(';')[0].trim();
+  if (!FILE_TYPES[mime] || !Buffer.isBuffer(req.body) || !req.body.length) return bad(res, 'Upload a PDF, JPG or PNG file');
+  let fname = 'signed-copy.' + FILE_TYPES[mime];
+  try { fname = decodeURIComponent(req.get('X-Filename') || fname); } catch (e) {}
+  fname = fname.replace(/[^\w.\- ()]/g, '_').slice(0, 120) || 'signed-copy.' + FILE_TYPES[mime];
+  await q('INSERT INTO pa_files(pa_id,filename,mime,size,data,uploaded_by) VALUES($1,$2,$3,$4,$5,$6)', [n.id, fname, mime, req.body.length, req.body, req.user.login_id]);
+  const data = parse(n.data);
+  data.trail = [...(data.trail || []), { action: `Signed copy uploaded: ${fname}`, by: req.user.login_id, at: new Date().toISOString() }];
+  await q('UPDATE price_approvals SET data=$1,updated_at=NOW() WHERE id=$2', [JSON.stringify(data), n.id]);
+  res.json({ ok: true });
+}));
+app.get('/api/pa/:id/files/:fid', auth, wrap(async (req, res) => {
+  const n = await loadPa(req, res); if (!n) return;
+  const f = (await q('SELECT * FROM pa_files WHERE id=$1 AND pa_id=$2', [parseInt(req.params.fid, 10) || 0, n.id])).rows[0];
+  if (!f) return bad(res, 'File not found', 404);
+  res.setHeader('Content-Type', FILE_TYPES[f.mime] ? f.mime : 'application/octet-stream');
+  res.setHeader('Content-Disposition', `${req.query.download ? 'attachment' : 'inline'}; filename="${f.filename.replace(/"/g, '')}"`);
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.send(f.data);
+}));
+app.delete('/api/pa/:id/files/:fid', auth, wrap(async (req, res) => {
+  const n = await loadPa(req, res); if (!n) return;
+  if (!isSuper(req.user)) return bad(res, 'Only the super-admin can remove a signed copy', 403);
+  const f = (await q('SELECT filename FROM pa_files WHERE id=$1 AND pa_id=$2', [parseInt(req.params.fid, 10) || 0, n.id])).rows[0];
+  if (!f) return bad(res, 'File not found', 404);
+  await q('DELETE FROM pa_files WHERE id=$1', [parseInt(req.params.fid, 10)]);
+  const data = parse(n.data);
+  data.trail = [...(data.trail || []), { action: `Signed copy removed: ${f.filename}`, by: req.user.login_id, at: new Date().toISOString() }];
+  await q('UPDATE price_approvals SET data=$1 WHERE id=$2', [JSON.stringify(data), n.id]);
   res.json({ ok: true });
 }));
 
@@ -1166,7 +1339,7 @@ app.get('/healthz', (req, res) => res.send('ok'));
 app.get('/vendor/jspdf.js', (req, res) => res.sendFile(path.join(__dirname, 'node_modules/jspdf/dist/jspdf.umd.min.js')));
 app.get('/vendor/jspdf-autotable.js', (req, res) => res.sendFile(path.join(__dirname, 'node_modules/jspdf-autotable/dist/jspdf.plugin.autotable.min.js')));
 // Phone / desktop app install files (manifest, service worker, icons) – found wherever they were uploaded.
-const APP_FILES = { '/fieldwork-engine.js': 'text/javascript', '/worksheet-engine.js': 'text/javascript', '/manifest.webmanifest': 'application/manifest+json', '/sw.js': 'text/javascript', '/icon-192.png': 'image/png', '/icon-512.png': 'image/png', '/icon-maskable-512.png': 'image/png', '/apple-touch-icon.png': 'image/png' };
+const APP_FILES = { '/fieldwork-engine.js': 'text/javascript', '/pa-engine.js': 'text/javascript', '/worksheet-engine.js': 'text/javascript', '/manifest.webmanifest': 'application/manifest+json', '/sw.js': 'text/javascript', '/icon-192.png': 'image/png', '/icon-512.png': 'image/png', '/icon-maskable-512.png': 'image/png', '/apple-touch-icon.png': 'image/png' };
 for (const [route, type] of Object.entries(APP_FILES)) {
   const file = findFile(route.slice(1));
   if (!file) { console.error(route.slice(1) + ' not found – upload it inside the public folder to enable "Install app".'); continue; }

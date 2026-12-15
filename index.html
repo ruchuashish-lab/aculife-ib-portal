@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Aculife-IB Portal</title>
 <script src="/fieldwork-engine.js"></script>
+<script src="/pa-engine.js"></script>
 <script src="/worksheet-engine.js"></script>
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#0b2a4a">
@@ -177,7 +178,7 @@ label.f textarea{min-height:90px;resize:vertical;line-height:1.5}
 const MODULES=[
  {id:'approval-notes',name:'Approval Note',ic:'📝',desc:'Raise, review and approve approval notes (claims, settlements, appointments) with a 3-level sign-off.'},
  {id:'priority-sheet',name:'Task Sheet',ic:'🎯',desc:'Country-wise task tracker for distributors and RA partners with TCD history and daily updates.'},
- {id:'price-approval',name:'Price Approval',ic:'💲',desc:'Price approval requests and sign-off. Format to be configured.'},
+ {id:'price-approval',name:'Price Approval',ic:'💲',desc:'Price approvals – Trade, Price Changes and Tender – with sign-off and print in the Excel format.'},
  {id:'sales-data',name:'Sales Data',ic:'📊',desc:'Combined International + Stericon sales analysis, region-wise – updated monthly.'},
  {id:'prt-data',name:'PRT Data',ic:'🧾',desc:'Product Registration Tracker – registrations, renewals, expiries, MOH queries, region-wise.'},
  {id:'field-work',name:'Field Work',ic:'🧭',desc:'Field visit & meeting log – who you met, discussion, action points and TCD, with Excel report.'},
@@ -249,8 +250,10 @@ async function safe(p,okMsg){
  try{await p;if(okMsg)toast(okMsg);await refresh();return true;}
  catch(e){toast(e.message||'Could not save right now. Please try again.',true);return false;}
 }
-setInterval(()=>{if(S.user&&!modalOpen&&document.visibilityState==='visible')refresh();},60000);
-document.addEventListener('visibilitychange',()=>{if(S.user&&!modalOpen&&document.visibilityState==='visible')refresh();});
+// no background refresh while someone is typing a price approval form
+const bgOk=()=>S.user&&!modalOpen&&document.visibilityState==='visible'&&!(S.route==='price-approval'&&typeof PAV!=='undefined'&&PAV.mode==='form');
+setInterval(()=>{if(bgOk())refresh();},60000);
+document.addEventListener('visibilitychange',()=>{if(bgOk())refresh();});
 
 /* ---------- login ---------- */
 function loginView(){
@@ -501,7 +504,7 @@ function openNote(id){
  const nx=NEXT[n.status];
  const approvable=nx&&canApprove(n.region);
  const nxLabel='Approve';
- const finalable=n.status==='Approved'&&me().manage;
+ const finalable=n.status==='Approved'&&me().role==='Admin';
  const printable=['Approved','Final'].includes(n.status);
  const canUpload=printable;
  const {el,close}=modal(`
@@ -561,10 +564,10 @@ function openNote(id){
   el.querySelector('#rj').onclick=()=>act('Rejected','Rejected',true);
  }
 }
-async function uploadScan(id,f){
+async function uploadScan(id,f,base){base=base||'/api/notes';
  if(!['application/pdf','image/jpeg','image/png'].includes(f.type)){toast('Upload a PDF, JPG or PNG file',true);return false;}
  if(f.size>15*1024*1024){toast('File is larger than 15 MB',true);return false;}
- try{toast('Uploading signed copy…');const r=await fetch(`/api/notes/${id}/files`,{method:'POST',credentials:'same-origin',headers:{'Content-Type':f.type,'X-Requested-With':'aculife-ib','X-Filename':encodeURIComponent(f.name)},body:f});
+ try{toast('Uploading signed copy…');const r=await fetch(`${base}/${id}/files`,{method:'POST',credentials:'same-origin',headers:{'Content-Type':f.type,'X-Requested-With':'aculife-ib','X-Filename':encodeURIComponent(f.name)},body:f});
   if(!r.ok){let m='Upload failed';try{m=(await r.json()).error||m;}catch(e){}throw new Error(m);}toast('Signed copy uploaded');return true;}
  catch(e){toast(e.message,true);return false;}
 }
@@ -1380,10 +1383,220 @@ function wsColMenu(btn,i,cols,base,passCF,disp,rer){
  pop.querySelector('[data-a=ok]').onclick=()=>{if(sel.size===vals.length&&vals.every(x=>sel.has(x)))delete WSV.cf[i];else WSV.cf[i]=[...sel];close();WSV.lim=Math.max(WSV.lim,200);rer();};
 }
 
+/* ---------- Price Approval: Trade / Price Changes / Tender ---------- */
+let PAV={kind:null,list:null,mode:'list',f:{status:'',q:''},edit:null};
+const PA_FLOW={Draft:'Draft',Submitted:'Pending approval',Approved:'Approved – awaiting CEO sign-off',Final:'Finally approved (CEO)',Rejected:'Rejected',Returned:'Returned for changes'};
+const paN=v=>{const x=PAE.n(v);return x===null?'':x;};
+const paFmt=(x,d)=>x===null||x===undefined||x===''?'':Number(x).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
+const paPct=x=>x===null||x===undefined||x===''?'':(x*100).toFixed(2)+'%';
+async function paLoad(force){if(PAV.list&&!force)return;PAV.list=await api('GET','/api/pa');}
 function priceView(v){
- v.innerHTML=`<div class="card coming"><div class="big">💲</div><h2 style="font-size:18px">Price Approval</h2>
- <p class="muted">This program is reserved in the portal with the same region-wise access. The request form, approval levels and price list fields will be added once the Price Approval format is shared.</p>
- <p class="small muted">Planned: price request by country & partner → margin check → regional head review → VP approval, with full trail.</p></div>`;
+ if(!window.PAE){v.innerHTML='<div class="card">Price Approval files are missing on the server – upload pa-engine.js.</div>';return;}
+ if(!PAV.kind){
+  v.innerHTML=`<div class="grid" style="display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(260px,1fr))">${Object.entries(PAE.KINDS).map(([k,K])=>`<div class="card ${K.ready?'click':''}" data-pk="${k}" style="cursor:${K.ready?'pointer':'default'};${K.ready?'':'opacity:.7'}">
+   <div style="font-size:30px">${K.ic}</div><h2 style="font-size:17px;margin:6px 0">${esc(K.name)}</h2><p class="muted small">${esc(K.desc)}</p>
+   ${K.ready?`<span class="chip" id="pc-${k}">Open →</span>`:'<span class="chip">Coming soon</span>'}</div>`).join('')}</div>`;
+  v.querySelectorAll('[data-pk]').forEach(c=>{if(PAE.KINDS[c.dataset.pk].ready)c.onclick=()=>{PAV.kind=c.dataset.pk;PAV.mode='list';priceView(v);};});
+  paLoad().then(()=>{Object.keys(PAE.KINDS).forEach(k=>{const el=v.querySelector('#pc-'+k);if(el){const c=PAV.list.filter(x=>x.kind===k).length;el.textContent=`Open → (${c} request${c===1?'':'s'})`;}});}).catch(()=>{});
+  return;
+ }
+ if(PAV.mode==='form')return paForm(v);
+ v.innerHTML='<div class="card muted">Loading…</div>';
+ paLoad().then(()=>paList(v)).catch(e=>{v.innerHTML=`<div class="card">${esc(e.message)}</div>`;});
+}
+function paList(v){
+ const K=PAE.KINDS[PAV.kind];const f=PAV.f;const q=f.q.toLowerCase();
+ const list=PAV.list.filter(x=>x.kind===PAV.kind&&inScope(x.region)).filter(x=>!f.status||x.status===f.status)
+  .filter(x=>!q||[x.no,x.country,x.distributor,x.region,(x.lines||[]).map(l=>l.generic||l.brand).join(' ')].join(' ').toLowerCase().includes(q))
+  .sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||'')));
+ const canNew=visibleRegions().some(r=>canWrite(r));
+ v.innerHTML=`<div class="bar"><button class="btn sm" id="paBack">← Price Approval</button><b style="font-size:16px">${K.ic} ${esc(K.name)}</b>
+  <input type="search" id="paq" placeholder="Search number, country, distributor, product…" value="${esc(f.q)}">
+  <select id="pas"><option value="">All statuses</option>${Object.entries(PA_FLOW).map(([k,l])=>`<option value="${k}" ${f.status===k?'selected':''}>${l}</option>`).join('')}</select>
+  <span class="sp"></span>${canNew?`<button class="btn p" id="paNew">+ New price approval</button>`:''}</div>
+ <div class="tbl"><table><thead><tr><th>No.</th><th>Date</th><th>Country</th><th>Region</th><th>Distributor</th><th>Products</th><th style="text-align:right">Business plan US$</th><th>Raised by</th><th>Status</th></tr></thead><tbody>
+ ${list.map(x=>{const t=PAE.totals(x);return `<tr class="click" data-id="${esc(x.id)}"><td><b>${esc(x.no)}</b></td><td>${fmtD(x.date)}</td><td>${esc(x.country)}</td><td>${esc(x.region)}</td><td>${esc(x.distributor)}</td>
+  <td class="small">${esc((x.lines||[]).map(l=>l.generic||l.brand).filter(Boolean).slice(0,3).join(', '))}${(x.lines||[]).length>3?` +${x.lines.length-3}`:''}</td><td style="text-align:right">${t.biz?money(t.biz):''}</td><td class="small">${esc(x.bdm||x.createdBy)}</td><td><span class="st ${esc(x.status)}">${esc(PA_FLOW[x.status]||x.status)}</span></td></tr>`;}).join('')}
+ ${!list.length?`<tr><td colspan="9" class="muted" style="text-align:center;padding:24px">No price approvals yet.${canNew?' Click “+ New price approval” to raise one.':''}</td></tr>`:''}
+ </tbody></table></div>`;
+ $('#paBack').onclick=()=>{PAV.kind=null;priceView(v);};
+ const qi=$('#paq');qi.oninput=()=>{f.q=qi.value;const p=qi.selectionStart;paList(v);const n=$('#paq');n.focus();n.setSelectionRange(p,p);};
+ $('#pas').onchange=e=>{f.status=e.target.value;paList(v);};
+ const nb=$('#paNew');if(nb)nb.onclick=()=>{PAV.mode='form';PAV.edit=null;priceView(v);};
+ v.querySelectorAll('tr[data-id]').forEach(r=>r.onclick=()=>paOpen(v,r.dataset.id));
+}
+function paBlankLine(){const l={};PAE.LINE_FIELDS.forEach(k=>l[k]='');return l;}
+// Searchable drop-down for generic names (opens on click, filters as you type – works in every browser)
+function genPicker(input,list,onPick){
+ let pop=null,items=[],hi=-1;
+ const close=()=>{if(pop){pop.remove();pop=null;}};
+ const pick=g=>{input.value=g[0];close();onPick(g);};
+ const render=()=>{
+  const words=input.value.toLowerCase().split(/\s+/).filter(Boolean);
+  items=list.filter(g=>{const t=g[0].toLowerCase();return words.every(w=>t.includes(w));}).slice(0,150);
+  if(!pop){pop=document.createElement('div');pop.className='gen-pop';
+   pop.style.cssText='position:fixed;z-index:80;background:#fff;border:1px solid #c9d3dd;border-radius:8px;box-shadow:0 10px 28px rgba(0,0,0,.18);max-height:320px;overflow:auto;font-size:13px';
+   pop.addEventListener('mousedown',e=>e.preventDefault());document.body.appendChild(pop);}
+  const r=input.getBoundingClientRect();pop.style.left=r.left+'px';pop.style.width=Math.max(r.width,520)+'px';
+  const below=window.innerHeight-r.bottom;if(below<240&&r.top>below){pop.style.top='';pop.style.bottom=(window.innerHeight-r.top+2)+'px';}else{pop.style.bottom='';pop.style.top=(r.bottom+2)+'px';}
+  hi=items.length?0:-1;
+  pop.innerHTML=items.length?items.map((g,i)=>`<div data-i="${i}" style="padding:6px 10px;cursor:pointer;border-bottom:1px solid #f1f3f5;display:flex;gap:10px"><span style="flex:1">${esc(g[0])}</span><span style="color:#6b7785;white-space:nowrap">${esc(g[2]||'')}${g[1]?' · '+esc(g[1]):''}</span></div>`).join('')+(items.length===150?'<div style="padding:6px 10px;color:#6b7785">Type more letters to narrow the list…</div>':''):'<div style="padding:8px 10px;color:#6b7785">No generic name matches – check the spelling.</div>';
+  pop.querySelectorAll('[data-i]').forEach(el=>{el.onclick=()=>pick(items[+el.dataset.i]);el.onmouseenter=()=>{hi=+el.dataset.i;mark();};});mark();};
+ const mark=()=>{if(!pop)return;pop.querySelectorAll('[data-i]').forEach(el=>el.style.background=+el.dataset.i===hi?'#e8f4f4':'');const el=pop.querySelector(`[data-i="${hi}"]`);if(el)el.scrollIntoView({block:'nearest'});};
+ input.addEventListener('focus',render);input.addEventListener('click',render);input.addEventListener('input',render);
+ input.addEventListener('blur',()=>setTimeout(close,120));
+ input.addEventListener('keydown',e=>{if(!pop)return;
+  if(e.key==='ArrowDown'){e.preventDefault();hi=Math.min(items.length-1,hi+1);mark();}
+  else if(e.key==='ArrowUp'){e.preventDefault();hi=Math.max(0,hi-1);mark();}
+  else if(e.key==='Enter'&&hi>=0&&items[hi]){e.preventDefault();e.stopPropagation();pick(items[hi]);}
+  else if(e.key==='Escape')close();},true);
+ window.addEventListener('scroll',()=>{if(pop&&document.activeElement===input)render();},true);
+}
+async function paGen(){if(!PAV.gen){PAV.gen=await api('GET','/api/pa/generics');PAV.genMap=new Map(PAV.gen.map(g=>[g[0].toLowerCase(),g]));}return PAV.gen;}
+function paForm(v){
+ if(!PAV.gen){v.innerHTML='<div class="card muted">Loading the product list…</div>';paGen().then(()=>paForm(v)).catch(e=>{v.innerHTML=`<div class="card">${esc(e.message)}</div>`;});return;}
+ const src=PAV.edit?JSON.parse(JSON.stringify(PAV.edit)):{...PAE.DEFAULTS,date:today(),bdm:me().label,lines:[]};
+ const key=PAV.edit?PAV.edit.id:'new';
+ const d=PAV.draft&&PAV.draft._for===key?PAV.draft:(PAV.draft={...PAE.DEFAULTS,...src,_for:key,lines:(src.lines||[]).length?src.lines.map(l=>({...paBlankLine(),...l,price:PAE.priceOf(l)??''})):[paBlankLine()]});
+ const K=PAE.KINDS[PAV.kind];
+ const SEL=(k,l,opts,attrs)=>`<label class="f">${l}<select data-pf="${k}" data-rq ${attrs||''}><option value="">Select…</option>${opts.map(o=>`<option ${d[k]===o?'selected':''}>${esc(o)}</option>`).join('')}</select></label>`;
+ const TXT=(k,l,cls,list)=>`<label class="f ${cls||''}">${l}<input data-pf="${k}" data-rq value="${esc(d[k]??'')}" ${list?`list="pal-${k}"`:''} autocomplete="off">${list?`<datalist id="pal-${k}">${(PAE.SUGGEST[k]||[]).map(o=>`<option value="${esc(o)}">`).join('')}</datalist>`:''}</label>`;
+ const IS='border:1px solid var(--line);border-radius:5px;padding:5px;font:inherit';
+ const LI=(i,k,w,num)=>`<td style="padding:2px"><input data-pl="${i}" data-pk="${k}" data-rq value="${esc(d.lines[i][k]??'')}" ${num?'inputmode="decimal"':''} autocomplete="off" style="width:${w}px;${IS};${num?'text-align:right':''}"></td>`;
+ const LS=(i,k,opts,w)=>`<td style="padding:2px"><select data-pl="${i}" data-pk="${k}" data-rq style="width:${w}px;${IS}"><option value="">Select…</option>${opts.map(o=>`<option ${d.lines[i][k]===o?'selected':''}>${esc(o)}</option>`).join('')}</select></td>`;
+ const LG=i=>`<td style="padding:2px"><input data-pl="${i}" data-pk="generic" data-rq value="${esc(d.lines[i].generic||'')}" placeholder="Click or type to search…" autocomplete="off" style="width:330px;${IS}"></td>`;
+ const LA=(i,k,w)=>`<td style="padding:2px"><input data-pl="${i}" data-pk="${k}" data-rq data-auto value="${esc(d.lines[i][k]??'')}" autocomplete="off" style="width:${w}px;${IS};background:#f6f4fb"></td>`;
+ const CL=(i,k)=>`<td class="small" data-pc="${i}:${k}" style="background:#f6f4fb;text-align:right;white-space:nowrap"></td>`;
+ v.innerHTML=`<style>.pa-lock{opacity:.45;pointer-events:none;background:#f1f3f5!important}.pa-next{outline:3px solid #f5c542;outline-offset:1px}.pa-bad{border-color:#c0392b!important;background:#fdecea!important}</style>
+ <div class="bar"><button class="btn sm" id="pfx">← Back</button><b style="font-size:16px">${K.ic} ${PAV.edit?'Edit '+esc(PAV.edit.no):'New '+esc(K.name)}</b><span class="sp"></span>
+  <span class="small" id="paNeed" style="color:#8a6d00"></span><button class="btn" id="pfd">💾 Save draft</button><button class="btn p" id="pfs">✓ Submit for approval</button></div>
+ <div class="card"><h2>Request <span class="muted small" style="font-weight:400">– fill every field in order; the next field opens when the current one is filled (highlighted in yellow).</span></h2><div class="fg">
+  <label class="f">Date<input type="date" data-pf="date" data-rq value="${esc(d.date||'')}"></label>
+  <label class="f">Country<select data-pf="country" data-rq><option value="">Select country…</option>${countryOptions(d.country,true)}</select></label>
+  <label class="f w2">Name of distributor<input data-pf="distributor" data-rq value="${esc(d.distributor||'')}" autocomplete="off"></label>
+  ${SEL('dealType','Tender / Trade',PAE.DEAL)}${SEL('incoterm','Incoterm',PAE.INCOTERM)}
+  <label class="f">Exchange rate (INR per US$)<input data-pf="fx" data-rq inputmode="decimal" value="${esc(d.fx??'')}"></label>
+  <label class="f">Freight per container (US$)<input data-pf="freight" data-rq inputmode="decimal" value="${esc(d.freight??'')}"></label>
+ </div></div>
+ <div class="card"><div class="row"><h2 style="margin:0;flex:1">Products</h2><span class="muted small">Volume and Mfg unit fill in from the generic name. Grey cells are calculated. Up to ${PAE.MAX_LINES} products.</span></div>
+ <div class="tbl" style="margin-top:8px"><table><thead>
+  <tr><th rowspan="2">#</th><th rowspan="2">Generic name</th><th rowspan="2">DMF / Non DMF</th><th rowspan="2">Monocarton</th><th rowspan="2">Volume</th><th rowspan="2">Mfg unit</th><th rowspan="2">PTS</th><th rowspan="2" style="background:#fff3b0">Requested price <span id="paInc">${esc(d.incoterm||'')}</span> US$</th><th rowspan="2">Units / container</th><th rowspan="2">Business plan units</th><th rowspan="2">COP (INR)</th>
+   <th colspan="3" style="text-align:center">Ex Factory</th><th rowspan="2">Business plan US$</th><th rowspan="2" style="background:#fff3b0">Gross margin %</th><th colspan="4" style="text-align:center">EXIM – Highest</th><th colspan="4" style="text-align:center">EXIM – Lowest</th><th rowspan="2"></th></tr>
+  <tr><th>INR</th><th>US$</th><th>Freight</th><th>Qty</th><th>MM/YY</th><th>Co.</th><th>Price</th><th>Qty</th><th>MM/YY</th><th>Co.</th><th>Price</th></tr></thead><tbody>
+  ${d.lines.map((l,i)=>`<tr><td class="small muted">${i+1}</td>${LG(i)}${LS(i,'dmf',PAE.DMF,95)}${LS(i,'carton',PAE.CARTON,160)}${LA(i,'volume',75)}${LA(i,'mfg',95)}${LI(i,'pts',65,1)}${LI(i,'price',80,1)}${LI(i,'upc',85,1)}${LI(i,'units',90,1)}${LI(i,'cop',75,1)}
+   ${CL(i,'exInr')}${CL(i,'exUsd')}${CL(i,'freightU')}${CL(i,'biz')}${CL(i,'gm')}
+   ${LI(i,'hiQty',80,1)}${LI(i,'hiMmyy',65)}${LI(i,'hiCo',100)}${LI(i,'hiPrice',65,1)}${LI(i,'loQty',80,1)}${LI(i,'loMmyy',65)}${LI(i,'loCo',100)}${LI(i,'loPrice',65,1)}
+   <td><button class="btn sm d" data-prm="${i}" title="Remove this product">✕</button></td></tr>`).join('')}
+  </tbody><tfoot><tr><td colspan="14" style="text-align:right;font-weight:700">Total business plan US$</td><td id="paTot" style="text-align:right;font-weight:700"></td><td colspan="10"></td></tr></tfoot></table></div>
+  ${d.lines.length<PAE.MAX_LINES?`<button class="btn sm" id="padd" style="margin-top:8px">+ Add product</button>`:''}</div>
+ <div class="card"><h2>Terms</h2><div class="fg">
+  ${SEL('priceTo','Price to be given to',PAE.PRICE_TO)}${SEL('purchase','Type of purchase',PAE.PURCHASE)}${SEL('through','Supplies through',PAE.THROUGH)}
+  ${TXT('shelfLife','Any shelf life requirement','',1)}${TXT('payment','Payment terms','',1)}${TXT('delivery','Delivery','',1)}${TXT('penalty','Penalty','',1)}${TXT('commission','Commission','',1)}
+ </div></div>
+ <div class="card"><h2>Names printed in the signature boxes</h2><div class="fg">
+  ${TXT('bdm','BDM name')}<label class="f">Checked by<input data-pf="checker" value="${esc(d.checker||'')}"></label><label class="f">Approver<input data-pf="approver1" value="${esc(d.approver1||'')}"></label><label class="f">Final approver (CEO)<input data-pf="approver2" value="${esc(d.approver2||'')}"></label>
+  <label class="f w4">Remarks for the approver (not printed)<textarea data-pf="remarks" style="min-height:50px">${esc(d.remarks||'')}</textarea></label></div></div>`;
+ const valOf=el=>el.dataset.pl!==undefined?d.lines[+el.dataset.pl][el.dataset.pk]:d[el.dataset.pf];
+ const okVal=el=>{const x=valOf(el);if(!PAE.has(x))return false;const k=el.dataset.pk||el.dataset.pf;
+  if(el.dataset.pk==='generic')return PAV.genMap.has(String(x).trim().toLowerCase());
+  if(PAE.LINE_NUM.includes(el.dataset.pk)||k==='fx'||k==='freight')return PAE.n(x)!==null;return true;};
+ // every field in filling order: the first empty one is highlighted and the ones after it stay locked
+ const gate=()=>{const els=[...v.querySelectorAll('[data-rq]')];let first=-1;
+  els.forEach((el,i)=>{const ok=okVal(el);if(first<0&&!ok)first=i;
+   const auto=el.hasAttribute('data-auto');const locked=first>=0&&i>first;
+   el.classList.toggle('pa-lock',locked);el.disabled=locked&&!auto;el.readOnly=auto&&ok&&!!PAV.genMap.get(String(d.lines[+el.dataset.pl].generic||'').toLowerCase())?.[el.dataset.pk==='mfg'?1:2];
+   el.classList.toggle('pa-next',i===first);});
+  const linesDone=d.lines.every(l=>PAE.LINE_FIELDS.every(k=>PAE.has(l[k])));
+  const add=$('#padd');if(add){add.disabled=!linesDone;add.title=linesDone?'':'Complete the products above first';}
+  const m=PAE.missing(d);$('#paNeed').textContent=m?'Next: '+m:'✓ All details filled';return first;};
+ const calc=()=>{d.lines.forEach((l,i)=>{const c=PAE.calcLine(l,d.fx,d.freight);
+   const put=(k,t)=>{const el=v.querySelector(`[data-pc="${i}:${k}"]`);if(el)el.textContent=t;};
+   put('freightU',paFmt(c.freightU,3));put('exUsd',paFmt(c.exUsd,3));put('exInr',paFmt(c.exInr,2));put('biz',paFmt(c.biz,0));
+   const g=v.querySelector(`[data-pc="${i}:gm"]`);if(g){g.textContent=paPct(c.gm);g.style.color=c.gm!==null&&c.gm<0?'#c0392b':'';}});
+  const t=PAE.totals(d);$('#paTot').textContent=t.biz?money(t.biz):'';};
+ v.querySelectorAll('[data-pf]').forEach(el=>{el.oninput=el.onchange=()=>{d[el.dataset.pf]=el.value;if(el.dataset.pf==='incoterm')$('#paInc').textContent=el.value;calc();gate();};});
+ v.querySelectorAll('[data-pl]').forEach(el=>{const i=+el.dataset.pl,k=el.dataset.pk;
+  el.oninput=()=>{d.lines[i][k]=el.value;el.classList.remove('pa-bad');calc();gate();};
+  el.onchange=()=>{d.lines[i][k]=el.value;
+   if(k==='generic'){const g=PAV.genMap.get(el.value.trim().toLowerCase());const row=el.closest('tr');
+    if(g){d.lines[i].generic=el.value=g[0];d.lines[i].mfg=g[1]||'';d.lines[i].volume=g[2]||'';row.querySelector('[data-pk=mfg]').value=g[1]||'';row.querySelector('[data-pk=volume]').value=g[2]||'';}
+    else if(el.value.trim()){el.classList.add('pa-bad');toast('Choose the generic name from the list',true);}}
+   calc();gate();};
+  if(k==='generic')genPicker(el,PAV.gen,g=>{el.classList.remove('pa-bad');el.dispatchEvent(new Event('change'));const f_=gate();const els=[...v.querySelectorAll('[data-rq]')];if(els[f_])els[f_].focus();});});
+ // Enter / Tab-friendly: after a field is filled, move straight to the next one
+ v.addEventListener('keydown',e=>{if(e.key!=='Enter'||e.target.tagName==='TEXTAREA'||!e.target.matches('[data-rq]'))return;e.preventDefault();e.target.dispatchEvent(new Event('change'));const f=gate();const els=[...v.querySelectorAll('[data-rq]')];if(f>=0&&els[f])els[f].focus();});
+ v.querySelectorAll('[data-prm]').forEach(b=>b.onclick=()=>{d.lines.splice(+b.dataset.prm,1);if(!d.lines.length)d.lines.push(paBlankLine());paForm(v);});
+ const add=$('#padd');if(add)add.onclick=()=>{d.lines.push(paBlankLine());paForm(v);const f=gate();const els=[...v.querySelectorAll('[data-rq]')];if(els[f])els[f].focus();};
+ $('#pfx').onclick=()=>{PAV.draft=null;PAV.mode='list';priceView(v);};
+ const save=async submit=>{
+  if(submit){const m=PAE.missing(d);if(m){toast('Please fill: '+m,true);const f=gate();const els=[...v.querySelectorAll('[data-rq]')];if(els[f]){els[f].scrollIntoView({block:'center'});els[f].focus();}return;}}
+  const body={...d,kind:PAV.kind,submit};delete body._for;
+  const b1=$('#pfd'),b2=$('#pfs');b1.disabled=b2.disabled=true;
+  try{const r=PAV.edit?await api('PUT','/api/pa/'+PAV.edit.id,body):await api('POST','/api/pa',body);
+   toast(submit?'Submitted for approval':'Draft saved');PAV.draft=null;PAV.mode='list';await paLoad(true);priceView(v);paOpen(v,r.id);}
+  catch(e){toast(e.message,true);b1.disabled=b2.disabled=false;}};
+ $('#pfd').onclick=()=>save(false);$('#pfs').onclick=()=>save(true);
+ calc();gate();
+}
+async function paXlsx(x){
+ try{toast('Preparing Excel…');const r=await fetch(`/api/pa/${x.id}/xlsx`,{credentials:'same-origin',headers:{'X-Requested-With':'aculife-ib'}});
+  if(!r.ok){let m='Could not create the Excel file';try{m=(await r.json()).error||m;}catch(e){}throw new Error(m);}
+  saveBlob(await r.blob(),`${String(x.no).replace(/[^\w-]+/g,'-')}_${String(x.distributor||'').replace(/[^\w-]+/g,'-').slice(0,40)}.xlsx`);}
+ catch(e){toast(e.message,true);}
+}
+function paOpen(v,id){
+ const x=(PAV.list||[]).find(r=>r.id===String(id));if(!x)return;
+ const editable=canWrite(x.region)&&['Draft','Returned'].includes(x.status)&&(x.createdBy===myId()||me().role==='Admin');
+ const deletable=(editable&&x.createdBy===myId())||me().manage;
+ const approvable=x.status==='Submitted'&&canApprove(x.region);
+ const finalable=x.status==='Approved'&&me().role==='Admin';
+ const canUpload=['Approved','Final'].includes(x.status);
+ const t=PAE.totals(x);const ls=(x.lines||[]);
+ const {el,close}=modal(`
+ <div class="row" style="margin-bottom:14px"><span class="st ${esc(x.status)}">${esc(PA_FLOW[x.status]||x.status)}</span><span class="chip">${esc(x.region)}</span><b>${esc(x.no)}</b><span class="sp"></span>
+  <button class="btn sm n" id="pax">⬇ Excel (print format)</button>${editable?`<button class="btn sm" id="ped">Edit</button>`:''}${deletable?`<button class="btn sm d" id="pdl">Delete</button>`:''}<button class="btn sm" id="pcx">Close</button></div>
+ <div class="doc"><div class="t">Price Approval – Trade</div>
+  <table class="hd"><tr><td class="k">Date</td><td>${fmtD(x.date)}</td><td class="k">Country</td><td>${esc(x.country)}</td></tr>
+  <tr><td class="k">Distributor</td><td>${esc(x.distributor)}</td><td class="k">Tender/Trade</td><td>${esc(String(x.dealType||'Trade').toUpperCase())}</td></tr>
+  <tr><td class="k">Incoterm</td><td>${esc(x.incoterm||'')}</td><td class="k">Exchange rate / Freight</td><td>${esc(x.fx)} INR per US$ · US$ ${esc(x.freight)} per container</td></tr>
+  </table>
+  <div class="tbl" style="margin-top:10px"><table><thead><tr><th>#</th><th>Generic name</th><th>DMF</th><th>Monocarton</th><th>Vol.</th><th>Mfg</th><th>PTS</th><th>Req. price ${esc(x.incoterm||'')} US$</th><th>Ex-fact. INR</th><th>Ex-fact. US$</th><th>Freight</th><th>Units</th><th>Business US$</th><th>COP INR</th><th>GM %</th><th>EXIM high</th><th>EXIM low</th></tr></thead><tbody>
+  ${ls.map((l,i)=>{const c=PAE.calcLine(l,x.fx,x.freight);const ex=(q,m,co,p)=>[PAE.has(q)?paFmt(q,0):'',m,co,PAE.has(p)?'$'+p:''].filter(Boolean).join(' · ');const R='style="text-align:right"';return `<tr><td>${i+1}</td><td style="min-width:240px">${esc(l.generic||l.brand||'')}</td><td>${esc(l.dmf||'')}</td><td class="small">${esc(l.carton||'')}</td><td>${esc(l.volume)}</td><td>${esc(l.mfg||'')}</td><td ${R}>${esc(l.pts)}</td><td ${R}><b>${paFmt(PAE.priceOf(l),3)}</b></td><td ${R}>${paFmt(c.exInr,2)}</td><td ${R}>${paFmt(c.exUsd,3)}</td><td ${R}>${paFmt(c.freightU,3)}</td><td ${R}>${paFmt(l.units,0)}</td><td ${R}>${paFmt(c.biz,0)}</td><td ${R}>${paFmt(l.cop,2)}</td><td style="text-align:right;${c.gm!==null&&c.gm<0?'color:#c0392b':''}"><b>${paPct(c.gm)}</b></td><td class="small">${esc(ex(l.hiQty,l.hiMmyy,l.hiCo,l.hiPrice))}</td><td class="small">${esc(ex(l.loQty,l.loMmyy,l.loCo,l.loPrice))}</td></tr>`;}).join('')}
+  <tr><td colspan="12" style="text-align:right"><b>Total</b></td><td style="text-align:right"><b>${paFmt(t.biz,0)}</b></td><td colspan="4"></td></tr></tbody></table></div>
+  <table class="hd" style="margin-top:10px">
+   <tr><td class="k">Price to be given to</td><td>${esc(x.priceTo)}</td><td class="k">Type of purchase</td><td>${esc(x.purchase)}</td></tr>
+   <tr><td class="k">Supplies through</td><td>${esc(x.through)}</td><td class="k">Shelf life</td><td>${esc(x.shelfLife)}</td></tr>
+   <tr><td class="k">Payment terms</td><td>${esc(x.payment)}</td><td class="k">Delivery</td><td>${esc(x.delivery)}</td></tr>
+   <tr><td class="k">Penalty</td><td>${esc(x.penalty)}</td><td class="k">Commission</td><td>${esc(x.commission)}</td></tr>
+   ${x.remarks?`<tr><td class="k">Remarks</td><td colspan="3">${esc(x.remarks)}</td></tr>`:''}</table>
+  <div class="sig"><div><b>BDM</b><br>${esc(x.bdm)||'—'}<br><span class="small muted">${esc(x.createdBy||'')}</span></div>
+   ${x.checker?`<div><b>${esc(x.checker)}</b><br><span class="small muted">Checked by</span></div>`:''}
+   <div><b>${esc(x.approver1||'Approver')}</b><br>${sigStamp(x,'Approved')}</div>
+   <div><b>${esc(x.approver2||'CEO')}</b><br>${x.status==='Final'?`<span class="small" style="color:var(--ok)">✓ Approval on ${fmtD(x.ceoDate)}${x.ceoRef?' · Ref '+esc(x.ceoRef):''}</span>`:'<span class="small muted">Pending</span>'}</div></div>
+ </div>
+ ${finalable?`<div class="card" style="margin-top:14px;border-color:var(--teal)"><h2>Final approval</h2>
+  <div class="fg"><label class="f">Final approval date<input type="date" id="pcd" value="${today()}"></label><label class="f">Reference (optional)<input id="pcr"></label><label class="f w2">Remarks (optional)<input id="pcm"></label>
+  <label class="f w4">Signed copy (optional – the BDM can also upload it later)<input type="file" id="pcs" accept="application/pdf,image/jpeg,image/png"></label></div>
+  <div class="row" style="margin-top:10px"><button class="btn p" id="pfin">✓ Mark as finally approved</button></div></div>`:''}
+ ${approvable?`<div class="card" style="margin-top:14px"><h2>Your action</h2><label class="f">Comment (optional; required to return or reject)<textarea id="pcmt" style="min-height:60px"></textarea></label>
+  <div class="row" style="margin-top:10px"><button class="btn p" id="pap">✓ Approve</button><button class="btn" id="prt">↩ Return for changes</button><button class="btn d" id="prj">✕ Reject</button></div></div>`:''}
+ ${(x.files||[]).length||canUpload?`<div class="card" style="margin-top:14px"><div class="row"><h2 style="margin:0;flex:1">📎 Signed copies</h2>${canUpload?`<label class="btn sm" style="cursor:pointer">⬆ Upload signed scan<input type="file" id="pup" accept="application/pdf,image/jpeg,image/png" style="display:none"></label>`:''}</div>
+  ${(x.files||[]).map(f=>`<div class="row" style="padding:8px 0;border-bottom:1px solid #f0f2f5"><span>${f.mime==='application/pdf'?'📄':'🖼'}</span><a href="/api/pa/${esc(x.id)}/files/${esc(f.id)}" target="_blank" rel="noopener"><b>${esc(f.filename)}</b></a><span class="muted small">${Math.max(1,Math.round(f.size/1024))} KB · ${esc(f.by||'')} · ${fmtT(f.at)}</span><span class="sp"></span>${me().manage?`<button class="btn sm d" data-prf="${esc(f.id)}">Remove</button>`:''}</div>`).join('')||'<p class="muted small">No signed copy uploaded yet.</p>'}</div>`:''}
+ <div class="card" style="margin-top:14px"><h2>Approval trail</h2><ul class="trail">${(x.trail||[]).map(t=>`<li><b>${esc(t.action)}</b> — ${esc(nm(t.by))}, ${fmtT(t.at)}${t.comment?`<div class="muted small">“${esc(t.comment)}”</div>`:''}</li>`).join('')||'<li class="muted">No actions yet.</li>'}</ul></div>`,true);
+ const done=async()=>{el.remove();modalOpen=false;await paLoad(true);priceView(v);};
+ const reopen=async()=>{el.remove();modalOpen=false;await paLoad(true);priceView(v);paOpen(v,id);};
+ el.querySelector('#pcx').onclick=close;
+ el.querySelector('#pax').onclick=()=>paXlsx(x);
+ const ed=el.querySelector('#ped');if(ed)ed.onclick=()=>{el.remove();modalOpen=false;PAV.edit=x;PAV.draft=null;PAV.mode='form';priceView(v);};
+ const dl=el.querySelector('#pdl');if(dl)dl.onclick=async()=>{if(dl.dataset.sure){try{await api('DELETE','/api/pa/'+x.id);toast('Deleted');done();}catch(e){toast(e.message,true);}}else{dl.dataset.sure=1;dl.textContent='Click again to delete';}};
+ const act=async(action,label,needC)=>{const c=el.querySelector('#pcmt').value.trim();if(needC&&!c){toast('Please add a comment',true);return;}
+  try{await api('POST',`/api/pa/${x.id}/action`,{action,comment:c});toast(label);reopen();}catch(e){toast(e.message,true);}};
+ if(approvable){el.querySelector('#pap').onclick=()=>act('approve','Approved');el.querySelector('#prt').onclick=()=>act('return','Returned for changes',true);el.querySelector('#prj').onclick=()=>act('reject','Rejected',true);}
+ const up=el.querySelector('#pup');if(up)up.onchange=async()=>{const f=up.files[0];if(f&&await uploadScan(x.id,f,'/api/pa'))reopen();};
+ el.querySelectorAll('[data-prf]').forEach(b=>b.onclick=async()=>{if(b.dataset.sure){try{await api('DELETE',`/api/pa/${x.id}/files/${b.dataset.prf}`);toast('Removed');reopen();}catch(e){toast(e.message,true);}}else{b.dataset.sure=1;b.textContent='Confirm';}});
+ const fin=el.querySelector('#pfin');if(fin)fin.onclick=async()=>{const cd=el.querySelector('#pcd').value;if(!cd){toast('Enter the CEO approval date',true);return;}
+  const sf=el.querySelector('#pcs').files[0];fin.disabled=true;if(sf&&!(await uploadScan(x.id,sf,'/api/pa'))){fin.disabled=false;return;}
+  try{await api('POST',`/api/pa/${x.id}/action`,{action:'final',ceoDate:cd,ceoRef:el.querySelector('#pcr').value.trim(),comment:el.querySelector('#pcm').value.trim()});toast('Marked as finally approved');reopen();}catch(e){toast(e.message,true);fin.disabled=false;}};
 }
 
 /* ---------- login IDs (super-admin) ---------- */
