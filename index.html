@@ -226,13 +226,15 @@ const myId=()=>me()?.id||'';
 // (causing errors like "… is not a function"). Detect it and reload (or ask first if there are unsaved edits).
 let APP_VER=null,APP_VER_ASKED=false;
 function appVerCheck(v){if(!v)return;if(APP_VER===null){APP_VER=v;return;}if(v===APP_VER||APP_VER_ASKED)return;APP_VER_ASKED=true;
+ // reload at most once for a given new version (a cached answer must never cause a reload loop)
+ try{if(sessionStorage.getItem('aib_reloaded_for')===v||sessionStorage.getItem('aib_reloaded_for')===APP_VER)return;sessionStorage.setItem('aib_reloaded_for',v);}catch(e){}
  const unsaved=typeof WSV!=='undefined'&&WSV&&Object.keys(WSV.dirty||{}).length;
  if(!unsaved){location.reload();return;}
  const b=document.createElement('div');b.style.cssText='position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:9999;background:#0b2a4a;color:#fff;padding:10px 16px;border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.25);font-size:14px';
  b.innerHTML='The portal has been updated. Save your changes, then <button class="btn sm" style="margin-left:6px">Reload now</button>';b.querySelector('button').onclick=()=>location.reload();document.body.appendChild(b);}
 async function api(method,url,body){
  let r;
- try{r=await fetch(url,{method,credentials:'same-origin',headers:{'Content-Type':'application/json','X-Requested-With':'aculife-ib'},body:body!==undefined?JSON.stringify(body):undefined});}
+ try{r=await fetch(url,{method,credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json','X-Requested-With':'aculife-ib'},body:body!==undefined?JSON.stringify(body):undefined});}
  catch(e){throw new Error('Cannot reach the portal server. Check your internet connection.');}
  let j=null;try{j=await r.json();}catch(e){}
  appVerCheck(r.headers.get('X-App-Ver'));
