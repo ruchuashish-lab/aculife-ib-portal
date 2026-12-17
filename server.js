@@ -476,7 +476,7 @@ async function nextPaNo(kind) {
 function cleanPa(body, kind) {
   const o = { kind: kind === 'change' ? 'change' : 'trade' };
   const FIELDS = PAE.fieldsOf(o.kind), NUM = PAE.numOf(o.kind);
-  for (const k of PAE.TEXT) o[k] = str(body[k], k === 'remarks' ? 2000 : 300);
+  for (const k of PAE.TEXT) o[k] = str(body[k], k === 'remarks' || k === 'termRemarks' ? 2000 : 300);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(o.date)) o.date = '';
   for (const [k, list] of Object.entries(PAE.LISTS)) if (!list.includes(o[k])) o[k] = '';
   const nn = v => { const x = PAE.n(v); return x === null ? '' : x; };

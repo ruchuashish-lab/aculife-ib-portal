@@ -22,13 +22,15 @@
     tender: { name: 'Price Approval – Tender', short: 'Tender', prefix: 'PA/TN', ic: '📜', ready: false, desc: 'Price for a tender (one time / rate contract) with tender terms. Format to be configured.' }
   };
   const DEAL = ['Trade', 'Tender'];
-  const INCOTERM = ['CIF', 'FOB'];
+  const INCOTERM = ['CIF', 'FOB', 'Ex-Factory', 'DDP', 'CIP', 'CPT'];
+  const QTY_BASIS = ['Business Plan', 'Order Qty'];   // what the quantity columns mean for this request
+  const qtyWord = d => (d && d.qtyBasis === 'Order Qty' ? 'Order Qty' : 'Business plan');
   const DMF = ['DMF', 'Non DMF'];
   const CARTON = ['With Monocarton', 'Without Monocarton'];
   const PRICE_TO = ['Hospital', 'Distributor', 'Tender Body'];
   const PURCHASE = ['Tender (One time)', 'Tender (Rate Contract)', 'Direct Purchase'];
   const THROUGH = ['Distributor', 'Company'];
-  const LISTS = { dealType: DEAL, incoterm: INCOTERM, priceTo: PRICE_TO, purchase: PURCHASE, through: THROUGH };
+  const LISTS = { dealType: DEAL, incoterm: INCOTERM, qtyBasis: QTY_BASIS, priceTo: PRICE_TO, purchase: PURCHASE, through: THROUGH };
   const LINE_LISTS = { dmf: DMF, carton: CARTON };
   // product line fields in the order the user fills them (generic → volume and Mfg unit come from the list)
   const LINE_FIELDS = ['generic', 'dmf', 'carton', 'volume', 'mfg', 'pts', 'price', 'upc', 'units', 'cop',
@@ -42,23 +44,23 @@
   const fieldsOf = kind => (kind === 'change' ? CHANGE_FIELDS : LINE_FIELDS);
   const numOf = kind => (kind === 'change' ? CHANGE_NUM : LINE_NUM);
   const LINE_LABEL = { generic: 'Generic name', dmf: 'DMF / Non DMF', carton: 'Monocarton', volume: 'Volume', mfg: 'Mfg unit', pts: 'PTS',
-    price: 'Requested price', upc: 'Units / container', units: 'Business plan units', cop: 'COP (INR)',
+    price: 'Requested price', upc: 'Units / container', units: 'Business plan / Order qty units', cop: 'COP (INR)',
     hiQty: 'EXIM highest – Qty', hiMmyy: 'EXIM highest – MM/YY', hiCo: 'EXIM highest – Co.', hiPrice: 'EXIM highest – Price',
     loQty: 'EXIM lowest – Qty', loMmyy: 'EXIM lowest – MM/YY', loCo: 'EXIM lowest – Co.', loPrice: 'EXIM lowest – Price',
-    pPrice: 'Previous price', pCop: 'Previous COP (INR)', pUnits: 'Previous business plan units', nPrice: 'New proposed price', nCop: 'New COP (INR)', nUnits: 'New business plan units' };
+    pPrice: 'Previous price', pCop: 'Previous COP (INR)', pUnits: 'Previous units (business plan / order qty)', nPrice: 'New proposed price', nCop: 'New COP (INR)', nUnits: 'New units (business plan / order qty)' };
   // header and terms fields in filling order (all required)
-  const HEAD = ['date', 'country', 'distributor', 'dealType', 'incoterm', 'fx', 'freight'];
-  const TERM_FIELDS = ['priceTo', 'purchase', 'through', 'shelfLife', 'payment', 'delivery', 'penalty', 'commission'];
+  const HEAD = ['date', 'country', 'distributor', 'dealType', 'incoterm', 'qtyBasis', 'fx', 'freight'];
+  const TERM_FIELDS = ['priceTo', 'purchase', 'through', 'shelfLife', 'payment', 'delivery', 'commission', 'termRemarks'];
   const SIGN_FIELDS = ['bdm', 'bdm2', 'checker', 'approver1', 'approver2'];
-  const LABEL = { date: 'Date', country: 'Country', distributor: 'Name of distributor', dealType: 'Tender / Trade', incoterm: 'Incoterm',
+  const LABEL = { date: 'Date', country: 'Country', distributor: 'Name of distributor', dealType: 'Tender / Trade', incoterm: 'Incoterm', qtyBasis: 'Business Plan or Order Qty',
     fx: 'Exchange rate (INR per US$)', freight: 'Freight per container (US$)', priceTo: 'Price to be given to', purchase: 'Type of purchase',
-    through: 'Supplies through', shelfLife: 'Any shelf life requirement', payment: 'Payment terms', delivery: 'Delivery', penalty: 'Penalty',
-    commission: 'Commission', bdm: 'Name 1 (BDM)', bdm2: 'Name 2', checker: 'Checked by', approver1: 'Approver', approver2: 'Final approver (CEO)' };
-  const TEXT = ['no', 'date', 'country', 'distributor', 'dealType', 'incoterm', ...TERM_FIELDS, ...SIGN_FIELDS, 'remarks'];
-  const DEFAULTS = { bdm: '', bdm2: '', dealType: '', incoterm: '', priceTo: '', purchase: '', through: '', shelfLife: '', payment: '', delivery: '', penalty: '', commission: '',
+    through: 'Supplies through', shelfLife: 'Any shelf life requirement', payment: 'Payment terms', delivery: 'Delivery',
+    commission: 'Commission', termRemarks: 'Remarks', bdm: 'Name 1 (BDM)', bdm2: 'Name 2', checker: 'Checked by', approver1: 'Approver', approver2: 'Final approver (CEO)' };
+  const TEXT = ['no', 'date', 'country', 'distributor', 'dealType', 'incoterm', 'qtyBasis', ...TERM_FIELDS, ...SIGN_FIELDS, 'remarks'];
+  const DEFAULTS = { bdm: '', bdm2: '', dealType: '', incoterm: '', qtyBasis: '', priceTo: '', purchase: '', through: '', shelfLife: '', payment: '', delivery: '', commission: '', termRemarks: '',
     checker: 'Mr Lalit Prajapti', approver1: 'Mr Neeraj Juneja', approver2: 'Mr GuhaPrasad Sir', fx: 95, freight: 3000 };
   const SUGGEST = { payment: ['LC 60days', 'LC at sight', 'Advance', 'CAD', 'DA 60 days', 'DA 90 days'], delivery: ['Within 3 Months', 'Within 45 days', 'Within 2 Months'],
-    penalty: ['None'], commission: ['None'], shelfLife: ['> 80% Shelf Life', '> 75% Shelf Life', '> 60% Shelf Life'] };
+    commission: ['None'], shelfLife: ['> 80% Shelf Life', '> 75% Shelf Life', '> 60% Shelf Life'] };
 
   const n = v => { if (v === '' || v === null || v === undefined) return null; const x = typeof v === 'number' ? v : parseFloat(String(v).replace(/,/g, '')); return isFinite(x) ? x : null; };
   const has = v => v !== null && v !== undefined && String(v).trim() !== '';
@@ -122,6 +124,7 @@
     set('C2', ddmmyyyy(d.date)); set('C3', d.country); set('C4', d.distributor);
     set('C5', String(d.dealType || '').toUpperCase()); set('C6', d.incoterm);
     if (d.incoterm) set('K7', `Requested Price (${d.incoterm} US$)`);
+    { const W = qtyWord(d); set('L7', `${W} in units`); set('M7', `${W} in $`); set(`K${PARAM}`, `Total ${W.toLowerCase()} in $:`); }
     set(`H${PARAM}`, n(d.fx)); set(`J${PARAM}`, n(d.freight));
     const lines = (d.lines || []).filter(lineUsed).slice(0, MAX_LINES);
     for (let i = 0; i < MAX_LINES; i++) {
@@ -139,7 +142,10 @@
     set('E' + (TERMS + 1), boxRich(PURCHASE, d.purchase));
     set('E' + (TERMS + 2), boxRich(THROUGH, d.through));
     set('E' + (TERMS + 3), d.shelfLife); set('E' + (TERMS + 4), d.payment); set('E' + (TERMS + 5), d.delivery);
-    set('E' + (TERMS + 6), d.penalty); set('E' + (TERMS + 7), d.commission);
+    set('E' + (TERMS + 6), d.commission); set('E' + (TERMS + 7), d.termRemarks);
+    { const rc = ws.getCell('E' + (TERMS + 7)); rc.style = { ...rc.style, alignment: { horizontal: 'left', vertical: 'top', wrapText: true, indent: 1 } };
+      const lines = Math.max(1, Math.ceil(String(d.termRemarks || '').length / 160) + (String(d.termRemarks || '').match(/\n/g) || []).length);
+      ws.getRow(TERMS + 7).height = Math.max(28, Math.min(160, lines * 24)); }
     set('A' + SIGN, d.bdm); set('E' + SIGN, d.bdm2); set('I' + SIGN, d.checker); set('N' + SIGN, d.approver1); set('S' + SIGN, d.approver2);
     // up to 20 products fit one page; more products run onto further pages with the column headings repeated
     ws.pageSetup = { ...(ws.pageSetup || {}), printArea: `A$1:W$${SIGN + 6}`, printTitlesRow: '7:9', orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: lines.length > 20 ? 0 : 1,
@@ -164,6 +170,8 @@
     set('C2', ddmmyyyy(d.date)); set('C3', d.country); set('C4', d.distributor);
     set('C5', String(d.dealType || '').toUpperCase()); set('C6', d.incoterm);
     if (d.incoterm) { set('K8', `Price (${d.incoterm} US$)`); set('T8', `Price (${d.incoterm} US$)`); }
+    { const W = qtyWord(d); for (const c of ['O8', 'X8']) set(c, `${W} in units`); for (const c of ['P8', 'Y8']) set(c, `${W} in $`);
+      set(`K${PARAM}`, `Total ${W.toLowerCase()} in $ (previous):`); set(`T${PARAM}`, `Total ${W.toLowerCase()} in $ (new):`); }
     set(`H${PARAM}`, n(d.fx)); set(`J${PARAM}`, n(d.freight));
     const lines = (d.lines || []).filter(lineUsed).slice(0, MAX_LINES);
     const FORM = ['H', 'I', 'J', 'L', 'N', 'P', 'Q', 'R', 'S', 'U', 'W', 'Y'];
@@ -185,7 +193,10 @@
     set('E' + (TERMS + 1), boxRich(PURCHASE, d.purchase));
     set('E' + (TERMS + 2), boxRich(THROUGH, d.through));
     set('E' + (TERMS + 3), d.shelfLife); set('E' + (TERMS + 4), d.payment); set('E' + (TERMS + 5), d.delivery);
-    set('E' + (TERMS + 6), d.penalty); set('E' + (TERMS + 7), d.commission);
+    set('E' + (TERMS + 6), d.commission); set('E' + (TERMS + 7), d.termRemarks);
+    { const rc = ws.getCell('E' + (TERMS + 7)); rc.style = { ...rc.style, alignment: { horizontal: 'left', vertical: 'top', wrapText: true, indent: 1 } };
+      const lines = Math.max(1, Math.ceil(String(d.termRemarks || '').length / 160) + (String(d.termRemarks || '').match(/\n/g) || []).length);
+      ws.getRow(TERMS + 7).height = Math.max(28, Math.min(160, lines * 24)); }
     set('A' + SIGN, d.bdm); set('E' + SIGN, d.bdm2); set('K' + SIGN, d.checker); set('Q' + SIGN, d.approver1); set('Z' + SIGN, d.approver2);
     ws.pageSetup = { ...(ws.pageSetup || {}), printArea: `A$1:AG$${SIGN + 6}`, printTitlesRow: '7:9', orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: lines.length > 20 ? 0 : 1,
       horizontalCentered: true, margins: { left: 0.3, right: 0.3, top: 0.4, bottom: 0.5, header: 0.2, footer: 0.2 } };
@@ -197,6 +208,6 @@
     wb.calcProperties = { ...(wb.calcProperties || {}), fullCalcOnLoad: true };
     return wb.xlsx.writeBuffer();
   }
-  return { MAX_LINES, CHANGE_FIELDS, CHANGE_NUM, kindOf, fieldsOf, numOf, calcSide, calcChange, KINDS, DEAL, INCOTERM, DMF, CARTON, PRICE_TO, PURCHASE, THROUGH, LISTS, LINE_LISTS, LINE_FIELDS, LINE_NUM, LINE_LABEL,
+  return { QTY_BASIS, qtyWord, MAX_LINES, CHANGE_FIELDS, CHANGE_NUM, kindOf, fieldsOf, numOf, calcSide, calcChange, KINDS, DEAL, INCOTERM, DMF, CARTON, PRICE_TO, PURCHASE, THROUGH, LISTS, LINE_LISTS, LINE_FIELDS, LINE_NUM, LINE_LABEL,
     HEAD, TERM_FIELDS, SIGN_FIELDS, LABEL, TEXT, DEFAULTS, SUGGEST, n, has, priceOf, calcLine, lineUsed, totals, missing, toXlsx, ddmmyyyy };
 });
