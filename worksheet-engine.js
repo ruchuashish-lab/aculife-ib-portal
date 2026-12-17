@@ -29,10 +29,23 @@
   }
   // same-row template for live calculation: refs on `row` -> [[col]]; anything else -> null (not calculable)
   const TPL = new Map();
+  /* single cells on other tabs (e.g. Settings!$B$4) – their values, so formulas using them still calculate live */
+  let EXT = null;
+  function setExt(m) { m = m && Object.keys(m).length ? m : null; if (m !== EXT) { EXT = m; TPL.clear(); } }
+  const XREF = /(?:'((?:[^']|'')+)'|([A-Za-z_][A-Za-z0-9_.]*))!\$?([A-Z]{1,3})\$?(\d+)(?![A-Za-z0-9_(:])/g;
+  function inlineExt(f) {
+    if (!EXT) return String(f);
+    return String(f).split(/("(?:[^"]|"")*")/).map((part, i) => (i % 2 ? part : part.replace(XREF, (m, q, u, c, r, off, str) => {
+      if (off > 0 && /[:A-Za-z0-9_.$]/.test(str[off - 1])) return m;
+      const k = (q ? q.replace(/''/g, "'") : u).toUpperCase() + '!' + c + r; if (!(k in EXT)) return m; const v = EXT[k];
+      if (typeof v === 'number') return '(' + v + ')'; if (v === '' || v === null || v === undefined) return '0'; if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE';
+      if (/^-?\d+(\.\d+)?$/.test(String(v))) return '(' + Number(v) + ')';
+      return '"' + String(v).replace(/"/g, '""') + '"'; }))).join('');
+  }
   function template(f, row) {
     const key = f + '@' + row; if (TPL.has(key)) return TPL.get(key);
     let ok = true;
-    const t = mapRefs(String(f).replace(/^=/, ''), x => { if (x.sh || x.r !== row) ok = false; return `[[${colN(x.c)}]]`; });
+    const t = mapRefs(inlineExt(f).replace(/^=/, ''), x => { if (x.sh || x.r !== row) ok = false; return `[[${colN(x.c)}]]`; });
     const out = ok && !/[:!]/.test(t.replace(/"(?:[^"]|"")*"/g, '')) && compile(t) ? t : null;
     TPL.set(key, out); return out;
   }
@@ -174,6 +187,79 @@
     for (let p = 0; p < 3; p++) for (const k of Object.keys(calc)) { const r = evalT(calc[k], out); out[+k] = r === undefined ? '' : r; }
     return { vals: out, fromFile: !!def };
   }
+  /* ---- Total rows inside the data (e.g. a "Total" row under every country, "SELECTED TOTAL" lines) ----
+     They stay in their place, are calculated live from the rows they add up, are never edited by the team,
+     and are left out of the portal's TOTAL line and of the "rows complete" count. */
+  const TOT_SURE = /^(grand\s+|sub[\s-]*|selected\s+|overall\s+|region\s+|country\s+)?total\s*$|\btotal\s*$/i;
+  const TOT_START = /^\s*(grand\s+|sub[\s-]*|selected\s+|overall\s+)?total\b/i;
+  function totLabel(x) { if (typeof x !== 'string') return 0; const t = x.trim(); if (!t || t.length > 60 || !/\btotal\b/i.test(t)) return 0; return TOT_SURE.test(t) ? 2 : TOT_START.test(t) ? 1 : 0; }
+  const noStr = f => String(f).replace(/^=/, '').replace(/"(?:[^"]|"")*"/g, '');
+  const hasAgg = f => { const s = noStr(f); return !/!/.test(s) && /\b(SUM|SUBTOTAL|SUMIFS|AGGREGATE)\s*\(/i.test(s) && /\$?[A-Z]{1,3}\$?\d+\s*:\s*\$?[A-Z]{1,3}\$?\d+/.test(s); };
+  function isTotalRow(cols, row, meta) {
+    if (row._t !== undefined) return row._t;
+    const d = row.d || []; const look = new Set([0, 1, 2, 3, 4]); if (meta) { if (meta.countryCol >= 0) look.add(meta.countryCol); if (meta.regionCol >= 0) look.add(meta.regionCol); }
+    let lab = 0; for (const i of look) { if (!cols[i] || cols[i].e) continue; lab = Math.max(lab, totLabel(d[i])); }
+    const t = lab === 2 || (lab === 1 && Object.values(row.fx || {}).some(hasAgg));
+    try { Object.defineProperty(row, '_t', { value: t, enumerable: false, configurable: true }); } catch (e) {}
+    return t;
+  }
+  // a total row whose label sits in the Country / Region column (e.g. "SELECTED TOTAL") belongs to everybody
+  const isSummaryRow = (cols, row, meta) => isTotalRow(cols, row, meta) && !!meta && [meta.countryCol, meta.regionCol].some(i => i >= 0 && totLabel((row.d || [])[i]));
+  // columns the team fills with numbers (not remarks / text)
+  function numericCols(cols, rows) {
+    const out = new Set();
+    cols.forEach((c, i) => { if (!c.e || /remark|comment|note|action|reason|status|explain|name/i.test(c.n)) return;
+      let txt = 0; for (const r of rows) { const x = r.d[i]; if (filled(x) && typeof x !== 'number' && isNaN(Number(String(x).replace(/,/g, '')))) { txt++; if (txt > 2) break; } }
+      if (txt <= 2) out.add(i); });
+    return out;
+  }
+  // formulas of a total row; a fill-in column with no formula of its own gets the same kind of formula as its neighbours
+  // (e.g. SUM(AO2:AO11) next to it -> SUM(AP2:AP11)), so the team's figures are added up there too
+  function totFx(cols, row, nums) {
+    const fx = Object.assign({}, row.fx || {});
+    let tj = -1; for (const [k, f] of Object.entries(fx)) { if (hasAgg(f) && new RegExp('\\$?' + colL(+k) + '\\$?\\d+\\s*:').test(noStr(f))) { tj = +k; break; } }
+    if (tj < 0) return fx;
+    const src = colL(tj);
+    cols.forEach((c, i) => { if (fx[i] !== undefined || !nums.has(i)) return; fx[i] = mapRefs(String(fx[tj]).replace(/^=/, ''), x => (x.c === src ? `${x.sh || ''}${x.dc}${colL(i)}${x.dr}${x.r}` : x.m)); });
+    return fx;
+  }
+  const RNG1 = /^\$?([A-Z]{1,3})\$?(\d+):\$?([A-Z]{1,3})\$?(\d+)$/;
+  const nOf = x => (typeof x === 'number' ? x : filled(x) && !isNaN(Number(String(x).replace(/,/g, ''))) ? Number(String(x).replace(/,/g, '')) : NaN);
+  function splitArgs(s) { const a = []; let dep = 0, q = false, cur = ''; for (const ch of s) { if (ch === '"') q = !q; if (!q) { if (ch === '(') dep++; else if (ch === ')') dep--; else if (ch === ',' && dep === 0) { a.push(cur.trim()); cur = ''; continue; } } cur += ch; } a.push(cur.trim()); return a; }
+  /* values of all rows with the total rows worked out. `shown` (a Set of rows, optional) = rows visible under the
+     current filters: SUBTOTAL and "visible only" SUMIFS then count only those, as in Excel with a filter. */
+  function calcTotals(cols, rows, fullOf, meta, shown) {
+    const isT = rows.map(r => isTotalRow(cols, r, meta));
+    if (!isT.some(Boolean)) return { isT, vals: null };
+    const ors = rows.map((r, k) => +r.or || k + 2);
+    const vals = rows.map((r, k) => (isT[k] ? (r.d || []).slice() : fullOf(r)));
+    const nums = numericCols(cols, rows.filter((r, k) => !isT[k]));
+    const fxs = rows.map((r, k) => (isT[k] ? totFx(cols, r, nums) : null));
+    // a column holding SUBTOTAL(103,..) in the data rows marks "visible" rows
+    const visCol = new Set(); for (let k = 0; k < rows.length && visCol.size < 3; k++) { if (isT[k] || !rows[k].fx) continue; for (const [i, f] of Object.entries(rows[k].fx)) if (/^\s*=?\s*SUBTOTAL\(\s*1?03\s*,/i.test(f)) visCol.add(+i); if (k > 50) break; }
+    const span = (a, b) => { let lo = 0, hi = ors.length; while (lo < hi) { const m = (lo + hi) >> 1; if (ors[m] < a) lo = m + 1; else hi = m; } const out = []; for (let m = lo; m < ors.length && ors[m] <= b; m++) out.push(m); return out; };
+    const rng = t => { const m = RNG1.exec(String(t).replace(/\s/g, '')); if (!m || m[1] !== m[3]) return null; return { c: colN(m[1]), a: Math.min(+m[2], +m[4]), b: Math.max(+m[2], +m[4]) }; };
+    const valOf = (tok, k) => { tok = tok.trim(); if (/^"(?:[^"]|"")*"$/.test(tok)) return tok.slice(1, -1).replace(/""/g, '"'); if (/^-?\d+(\.\d+)?$/.test(tok)) return +tok;
+      const m = /^\$?([A-Z]{1,3})\$?(\d+)$/.exec(tok); if (m && +m[2] === ors[k]) return vals[k][colN(m[1])]; return undefined; };
+    const same = (x, y) => { const nx = nOf(x), ny = nOf(y); if (!isNaN(nx) && !isNaN(ny)) return nx === ny; return String(x == null ? '' : x).trim().toLowerCase() === String(y == null ? '' : y).trim().toLowerCase(); };
+    const fin = v => Math.round(v * 1e9) / 1e9;
+    function agg(f, k) {
+      const s = String(f).replace(/^=/, '').trim(); let m;
+      if ((m = /^SUM\((.*)\)$/i.exec(s))) { const parts = splitArgs(m[1]); let sum = 0; for (const p of parts) { const r = rng(p); if (!r) return undefined; for (const j of span(r.a, r.b)) { const v = nOf(vals[j][r.c]); if (!isNaN(v)) sum += v; } } return fin(sum); }
+      if ((m = /^SUBTOTAL\(\s*(9|109)\s*,(.*)\)$/i.exec(s))) { const r = rng(m[2]); if (!r) return undefined; let sum = 0; for (const j of span(r.a, r.b)) { if (isT[j] || (shown && !shown.has(rows[j]))) continue; const v = nOf(vals[j][r.c]); if (!isNaN(v)) sum += v; } return fin(sum); }
+      if ((m = /^SUMIFS\((.*)\)$/i.exec(s))) { const a = splitArgs(m[1]); if (a.length < 3 || a.length % 2 === 0) return undefined; const sr = rng(a[0]); if (!sr) return undefined;
+        const crit = []; for (let p = 1; p < a.length; p += 2) { const cr = rng(a[p]); const cv = valOf(a[p + 1], k); if (!cr || cv === undefined || cr.a !== sr.a || cr.b !== sr.b) return undefined; crit.push({ c: cr.c, v: cv }); }
+        let sum = 0; for (const j of span(sr.a, sr.b)) { let ok = true; for (const c of crit) { if (visCol.has(c.c)) { if (shown && !shown.has(rows[j])) { ok = false; break; } continue; } if (!same(vals[j][c.c], c.v)) { ok = false; break; } } if (!ok) continue; const v = nOf(vals[j][sr.c]); if (!isNaN(v)) sum += v; }
+        return fin(sum); }
+      return undefined;
+    }
+    for (let pass = 0; pass < 3; pass++) {
+      rows.forEach((r, k) => { if (!isT[k]) return; const fx = fxs[k];
+        for (const [i, f] of Object.entries(fx)) { const v = agg(f, k); if (v !== undefined) vals[k][+i] = v; }
+        for (let p = 0; p < 2; p++) for (const [i, f] of Object.entries(fx)) { if (agg(f, k) !== undefined) continue; const t = template(f, ors[k]); if (!t) continue; const v = evalT(t, vals[k]); if (v !== undefined) vals[k][+i] = v; } });
+    }
+    return { isT, vals, fxs };
+  }
   // formula of a TOTAL row moved from row `from` to row `to`: data ranges -> new data area, same-row refs follow
   function shiftT(f, from, to, hdr, first, last) {
     let s = String(f).replace(/^=/, ''); const keep = [];
@@ -186,15 +272,17 @@
      A range keeps covering the same rows (e.g. SUBTOTAL(9,H2:H7399) -> H2:H<last row downloaded>). Returns null when a
      reference points to a row that is not in the download (another region's row) or to another sheet. */
   const RNG = /((?:'[^']+'|[A-Za-z_][A-Za-z0-9_.]*)!)?(\$?)([A-Z]{1,3})(\$?)(\d{1,7}):(\$?)([A-Z]{1,3})(\$?)(\d{1,7})(?![A-Za-z0-9_(])/g;
-  function remap(f, map, hdr, keys) {
+  const shName = sh => sh.slice(0, -1).replace(/^'|'$/g, '').replace(/''/g, "'").toUpperCase();
+  function remap(f, map, hdr, keys, tabs) {
     let s = String(f).replace(/^=/, '');
-    if (/!/.test(s.replace(/"(?:[^"]|"")*"/g, ''))) return null;
+    if (!tabs && /!/.test(s.replace(/"(?:[^"]|"")*"/g, ''))) return null;
     let lost = false; const keep = [];
     const one = r => (r <= hdr ? r : map.has(r) ? map.get(r) : null);
     const lowest = (a, b) => { let lo = 0, hi = keys.length; while (lo < hi) { const m = (lo + hi) >> 1; if (keys[m] < a) lo = m + 1; else hi = m; } return lo < keys.length && keys[lo] <= b ? keys[lo] : null; };
     const highest = (a, b) => { let lo = 0, hi = keys.length; while (lo < hi) { const m = (lo + hi) >> 1; if (keys[m] <= b) lo = m + 1; else hi = m; } return lo > 0 && keys[lo - 1] >= a ? keys[lo - 1] : null; };
     s = s.split(/("(?:[^"]|"")*")/).map((part, i) => (i % 2 ? part : part.replace(RNG, (m, sh, d1, c1, e1, r1, d2, c2, e2, r2, off, str) => {
       const prev = off > 0 ? str[off - 1] : ''; if (/[A-Za-z0-9_]/.test(prev)) return m;
+      if (sh) { if (tabs && tabs.has(shName(sh))) { keep.push(m); return `\u0002${keep.length - 1}\u0002`; } lost = true; return m; } // a range on another tab stays as it is
       let a = +r1, b = +r2; if (a > b) [a, b] = [b, a];
       let na, nb;
       if (b <= hdr) { na = a; nb = b; }
@@ -205,7 +293,7 @@
       }
       keep.push(`${d1}${c1}${e1}${na}:${d2}${c2}${e2}${nb}`); return `\u0002${keep.length - 1}\u0002`;
     }))).join('');
-    s = mapRefs(s, x => { const n = one(x.r); if (n === null) { lost = true; return x.m; } return `${x.dc}${x.c}${x.dr}${n}`; });
+    s = mapRefs(s, x => { if (x.sh) { if (!(tabs && tabs.has(shName(x.sh)))) lost = true; return x.m; } const n = one(x.r); if (n === null) { lost = true; return x.m; } return `${x.dc}${x.c}${x.dr}${n}`; });
     if (lost) return null;
     return s.replace(/\u0002(\d+)\u0002/g, (m, k) => keep[+k]);
   }
@@ -225,7 +313,8 @@
   const done = (cols, d) => cols.every((c, i) => !c.e || filled(d[i]));
   /* Excel download in the uploaded layout: rows above the header (e.g. SUBTOTAL totals), header, data with live formulas */
   async function toXlsx(ExcelJS, w, rows, opt) {
-    opt = opt || {}; const meta = w.meta; const cols = meta.cols;
+    opt = opt || {}; const meta = w.meta; const cols = meta.cols; setExt(opt.extVals || null);
+    const tabs = Array.isArray(opt.ext) ? opt.ext : []; const tabSet = tabs.length ? new Set(tabs.map(t => String(t.name).toUpperCase())) : null;
     const wb = new ExcelJS.Workbook(); wb.creator = 'Aculife-IB Portal'; wb.calcProperties.fullCalcOnLoad = true;
     const top = meta.top || []; const T = top.length; const hdrRow = T + 1, first = T + 2, last = Math.max(first, T + 1 + rows.length);
     // where every original row goes in this download (see remap)
@@ -242,7 +331,7 @@
     top.forEach((tr, k) => { const r = ws.getRow(k + 1);
       for (const [ci, cell] of Object.entries(tr.cells || {})) {
         const c = r.getCell(+ci + 1);
-        if (cell.f) { const nf = remap(cell.f, map, hdrRow, keys); if (nf === null) { lost++; c.value = excelVal(cell.v); } else c.value = { formula: nf, result: excelVal(cell.v) === null ? undefined : excelVal(cell.v) }; }
+        if (cell.f) { const nf = remap(cell.f, map, hdrRow, keys, tabSet); if (nf === null) { lost++; c.value = excelVal(cell.v); } else c.value = { formula: nf, result: excelVal(cell.v) === null ? undefined : excelVal(cell.v) }; }
         else c.value = excelVal(cell.v);
         c.font = { bold: true };
       } });
@@ -252,43 +341,57 @@
       c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: col && col.e ? 'FF0F8B8D' : 'FF0B2A4A' } }; });
     hr.height = 30;
     let lost = 0;
+    const TC = calcTotals(cols, rows, r => rowFull(cols, r), meta, null);
+    const TOTFILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF2CC' } };
     rows.forEach((r, k) => {
-      const xr = first + k; const full = rowFull(cols, r); const fx = r.fx || {};
+      const isT = TC.isT[k]; const xr = first + k; const full = isT ? TC.vals[k] : rowFull(cols, r); const fx = isT ? TC.fxs[k] : (r.fx || {});
       const row = ws.getRow(xr);
       cols.forEach((c, i) => {
         const cell = row.getCell(i + 1); const f = fx[i];
-        if (f && !c.e) {
-          const nf = remap(f, map, hdrRow, keys);
+        if (f && (!c.e || isT)) {
+          const nf = remap(f, map, hdrRow, keys, tabSet);
           if (nf === null) { lost++; cell.value = excelVal(full[i]); }
           else { const rv = excelVal(full[i]); cell.value = { formula: nf, result: rv === null ? undefined : rv }; }
         } else cell.value = excelVal(full[i]);
         if (cell.value instanceof Date) cell.numFmt = 'dd-mmm-yyyy';
         if (c.fmt && !(cell.value instanceof Date)) cell.numFmt = c.fmt;
-        if (c.e) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEAF6F4' } };
+        if (isT) { cell.fill = TOTFILL; cell.font = { bold: true }; } else if (c.e) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEAF6F4' } };
       });
       row.getCell(nC + 1).value = r.region; row.getCell(nC + 2).value = r.by || '';
       if (r.at) { row.getCell(nC + 3).value = new Date(r.at); row.getCell(nC + 3).numFmt = 'dd-mmm-yyyy hh:mm'; }
-      row.getCell(nC + 4).value = done(cols, full) ? 'Yes' : 'No';
+      row.getCell(nC + 4).value = isT ? null : done(cols, full) ? 'Yes' : 'No';
     });
     // the sheet's TOTAL row(s) below the data, with formulas pointing to the new data area
-    if (B.length) { const tv = totals(cols, meta, rows.map(r => rowFull(cols, r)), rows).vals;
+    const dRows = rows.filter((r, k) => !TC.isT[k]);
+    if (B.length) { const tv = totals(cols, meta, dRows.map(r => rowFull(cols, r)), dRows).vals;
       B.forEach((br, j) => { const xr = bPos[j]; const row = ws.getRow(xr);
         for (const [k, cell] of Object.entries(br.cells || {})) { const i = +k; if (i >= nC) continue; const c = row.getCell(i + 1);
-          if (cell.f) { const nf = br.or ? remap(cell.f, map, hdrRow, keys) : shiftT(cell.f, br.or, xr, hdrRow, first, dataLast);
+          if (cell.f) { const nf = br.or ? remap(cell.f, map, hdrRow, keys, tabSet) : shiftT(cell.f, br.or, xr, hdrRow, first, dataLast);
             if (nf === null) { lost++; c.value = excelVal(j === 0 ? tv[i] : cell.v); } else { const rv = j === 0 ? excelVal(tv[i]) : null; c.value = { formula: nf, result: rv === null ? undefined : rv }; } }
           else c.value = excelVal(cell.v);
           c.font = { bold: true }; if (cols[i] && cols[i].fmt) c.numFmt = cols[i].fmt;
           c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF2CC' } }; } }); }
     [...cols.map(c => c.n), ...extra].forEach((h, i) => { ws.getColumn(i + 1).width = (cols[i] && cols[i].w) || Math.min(40, Math.max(10, String(h).length + 2)); });
     ws.autoFilter = { from: { row: hdrRow, column: 1 }, to: { row: hdrRow, column: nC + extra.length } };
+    // the other tabs of the original workbook (Base, Settings …) exactly as uploaded, so formulas pointing there keep working
+    for (const t of tabs) {
+      const xs = wb.addWorksheet(String(t.name).slice(0, 31), { state: t.state === 'veryHidden' ? 'veryHidden' : t.state === 'hidden' ? 'hidden' : 'visible' });
+      const cf = {}; for (const r of Object.values(t.fmt || {})) for (const [c, f] of Object.entries(r)) if (!(c in cf)) cf[c] = f;
+      (t.rows || []).forEach((r, ri) => { const fr = (t.fx || {})[ri] || {}; const n = Math.max(r.length, ...Object.keys(fr).map(k => +k + 1)); if (!n) return; const row = xs.getRow(ri + 1);
+        for (let ci = 0; ci < n; ci++) { const v = excelVal(r[ci]); const f = fr[ci]; if (!f && v === null) continue; const c = row.getCell(ci + 1);
+          c.value = f ? { formula: String(f).replace(/^=/, ''), result: v === null ? undefined : v } : v;
+          const nf = ((t.fmt || {})[ri] || {})[ci] || cf[ci]; if (nf && typeof v === 'number') c.numFmt = nf; else if (v instanceof Date) c.numFmt = nf && /[dmy]/i.test(nf) ? nf : 'dd-mmm-yyyy'; } });
+      (t.widths || []).forEach((wd, i) => { if (wd) xs.getColumn(i + 1).width = wd; });
+    }
     // progress sheet
-    const s = wb.addWorksheet('Progress'); s.addRow([w.title]).font = { bold: true, size: 13 };
+    const s = wb.addWorksheet(tabSet && tabSet.has('PROGRESS') ? 'Portal progress' : 'Progress'); s.addRow([w.title]).font = { bold: true, size: 13 };
     if (meta.due) s.addRow(['Due date', meta.due]); s.addRow([]);
     const ph = s.addRow(['Region', 'Rows', 'Complete', 'Pending', '% complete']); ph.eachCell(c => { c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0B2A4A' } }; });
-    const by = {}; for (const r of rows) { by[r.region] = by[r.region] || [0, 0]; by[r.region][0]++; if (done(cols, rowFull(cols, r))) by[r.region][1]++; }
+    const by = {}; for (const r of dRows) { by[r.region] = by[r.region] || [0, 0]; by[r.region][0]++; if (done(cols, rowFull(cols, r))) by[r.region][1]++; }
     for (const [k, [n, dn]] of Object.entries(by).sort()) { const x = s.addRow([k, n, dn, n - dn, n ? dn / n : 0]); x.getCell(5).numFmt = '0%'; }
     if (lost) { s.addRow([]); s.addRow([`${lost} cell(s) had formulas pointing to other sheets, or to rows that are not in this download – shown as values.`]).font = { italic: true, color: { argb: 'FF888888' } }; }
     s.getColumn(1).width = 24;
+    setExt(null);
     return wb;
   }
   // header row guess: first row with 2+ cells where most filled cells are text (not numbers)
@@ -297,5 +400,5 @@
     for (let i = 0; i < Math.min(rows.length, 15); i++) if ((rows[i] || []).filter(filled).length >= 2) return i;
     return 0;
   }
-  return { colN, colL, shift, shiftT, remap, template, compile, evalT, rowFull, totals, toXlsx, guessHeader, filled, done };
+  return { colN, colL, shift, shiftT, remap, setExt, inlineExt, isTotalRow, isSummaryRow, calcTotals, totFx, numericCols, template, compile, evalT, rowFull, totals, toXlsx, guessHeader, filled, done };
 });

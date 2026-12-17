@@ -1177,7 +1177,7 @@ function wsEvalC(t,d){const fn=wsCompileC(t);if(!fn)return '';const v=i=>{const 
   if(typeof r==='number')return isFinite(r)?r:'';return r===true?'TRUE':r===false?'FALSE':r;}catch(e){return '';}}
 // full row with calculated columns filled in (formulas may use other calculated columns)
 function wsRowC(cols,d,row){if(window.WSE&&row&&(row.fx||!cols.some(c=>typeof c.f==='string')))return WSE.rowFull(cols,row,d);const x=d.slice();for(let p=0;p<3;p++)cols.forEach((c,i)=>{if(typeof c.f==='string')x[i]=wsEvalC(c.f,x);});return x;}
-const wsShow=(c,x)=>{if(typeof x!=='number'||x==='')return String(x===undefined||x===null?'':x);if((c.fmt&&/%/.test(c.fmt))||(/%|\bACH\b|growth/i.test(c.n)&&c.f))return (x*100).toFixed(1)+'%';return Number.isInteger(x)?String(x):x.toFixed(2);};
+const wsShow=(c,x)=>{if(typeof x!=='number'||x==='')return String(x===undefined||x===null?'':x);if(c.fmt?/%/.test(c.fmt):(c.f&&/%|growth/i.test(c.n)))return (x*100).toFixed(1)+'%';return Number.isInteger(x)?String(x):x.toFixed(2);};
 async function wsLoadList(){WSV.loading=true;try{WSV.list=await api('GET','/api/worksheets');}catch(e){toast(e.message,true);WSV.list=WSV.list||[];}WSV.loading=false;}
 function wsView(v,m){
  if(WSV.who!==m.id)WSV={who:m.id,list:null,open:null,sheet:null,f:{region:'ALL',country:'ALL',show:'all',q:''},cf:{},sort:null,dirty:{},lim:200,loading:false};
@@ -1194,6 +1194,7 @@ function wsView(v,m){
    <div style="flex:1;min-width:260px"><div style="font-size:16px;font-weight:700;color:var(--navy)">${esc(w.title)} ${w.status==='closed'?'<span class="chip" style="background:#eee">Closed</span>':'<span class="chip teal">Open</span>'} ${late?'<span class="chip" style="background:#fdecea;color:var(--bad)">Overdue</span>':''}</div>
     <div class="muted small" style="margin-top:3px">${w.due?`Due <b>${fmtD(w.due)}</b> · `:''}${w.rows} row${w.rows===1?'':'s'} · ${w.nedit} column${w.nedit===1?'':'s'} to fill · sent by ${esc(w.createdBy||'')} on ${fmtD(String(w.createdAt).slice(0,10))}</div>
     ${w.instructions?`<div class="small" style="margin-top:6px;white-space:pre-wrap">${esc(w.instructions)}</div>`:''}
+    ${w.tabs&&w.tabs.length&&(admin||w.extTeam)?`<div class="muted small" style="margin-top:4px">📎 Other tabs kept for the formulas: ${esc(w.tabs.join(', '))}${admin?(w.extTeam?' · also in the team\'s download':' · admin download only'):''}</div>`:''}
     <div style="margin-top:8px;max-width:420px">${bar(w.done,w.rows)}</div>
     ${m.manage&&w.unmapped&&w.unmapped.length?`<div class="small" style="margin-top:8px;padding:8px 10px;border-radius:8px;background:#fdecea;color:#922b21">⚠ ${w.unmapped.length} countr${w.unmapped.length===1?'y':'ies'} not recognised – these rows have <b>not</b> gone to any region yet: ${esc(w.unmapped.slice(0,8).join(', '))}${w.unmapped.length>8?' …':''} <button class="btn sm p" data-wsm="${w.id}" style="margin-left:6px">Assign regions</button></div>`:''}
     ${admin&&w.progress.length>1?`<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">${w.progress.map(p=>`<span class="chip" style="font-size:11.5px;${p.done===p.rows?'background:#e8f6ef;color:#1e8449':p.region==='Unmapped'?'background:#fdecea;color:#a93226':''}">${esc(p.region)} ${p.done}/${p.rows}</span>`).join('')}</div>`:''}
@@ -1201,7 +1202,7 @@ function wsView(v,m){
    <div class="row" style="gap:6px;flex-wrap:wrap">
     <button class="btn p sm" data-wso="${w.id}">${w.status==='open'&&!admin?'Open & fill':'Open'}</button>
     <button class="btn sm" data-wsx="${w.id}">⬇ Excel</button>
-    ${m.manage?`<button class="btn sm" data-wse="${w.id}">Edit</button><button class="btn sm" data-wss="${w.id}" data-st="${w.status==='open'?'closed':'open'}">${w.status==='open'?'Close':'Reopen'}</button><button class="btn sm d" data-wsd="${w.id}">Delete</button>`:''}
+    ${m.manage?`<button class="btn sm" data-wst="${w.id}" title="Keep the other tabs (Base, Settings …) the formulas use">📎 Other tabs</button><button class="btn sm" data-wse="${w.id}">Edit</button><button class="btn sm" data-wss="${w.id}" data-st="${w.status==='open'?'closed':'open'}">${w.status==='open'?'Close':'Reopen'}</button><button class="btn sm d" data-wsd="${w.id}">Delete</button>`:''}
    </div></div></div>`;}).join(''):`<div class="card muted" style="text-align:center;padding:40px">${m.manage?'No working sheets yet – click “Upload working sheet” to send the first one.':'No working sheets for your region right now.'}</div>`}`;
  const w=id=>WSV.list.find(x=>x.id===id);
  const up=$('#wsUp');if(up)up.onclick=()=>wsUpload(v,m);
@@ -1218,6 +1219,18 @@ function wsView(v,m){
    try{const j=await api('PUT',`/api/worksheets/${x.id}/map`,{map});toast(`${j.moved} row${j.moved===1?'':'s'} sent to the team`);await wsLoadList();close();}catch(e){toast(e.message,true);}};});
  v.querySelectorAll('[data-wss]').forEach(b=>b.onclick=async()=>{try{await api('PUT','/api/worksheets/'+b.dataset.wss,{status:b.dataset.st});toast(b.dataset.st==='closed'?'Sheet closed – the team can no longer edit it':'Sheet reopened');await wsLoadList();wsView(v,m);}catch(e){toast(e.message,true);}});
  v.querySelectorAll('[data-wsd]').forEach(b=>b.onclick=async()=>{const x=w(b.dataset.wsd);if(!confirm(`Delete “${x.title}” and everything the team filled in it? This cannot be undone.`))return;try{await api('DELETE','/api/worksheets/'+x.id);toast('Deleted');await wsLoadList();wsView(v,m);}catch(e){toast(e.message,true);}});
+ v.querySelectorAll('[data-wst]').forEach(b=>b.onclick=()=>{const x=w(b.dataset.wst);const {el,close}=modal(`<h2 style="margin-top:0">Other tabs for the formulas</h2>
+  <p class="small" style="margin-top:-4px">Many formulas read other tabs of the original file (for example <b>Base</b>, <b>Settings</b>). Choose the <b>same Excel file</b> you uploaded – the portal takes only the tabs the formulas need. <b>Nothing the team has filled is changed.</b></p>
+  ${x.tabs&&x.tabs.length?`<div class="small" style="margin-bottom:8px">Kept now: <b>${esc(x.tabs.join(', '))}</b></div>`:''}
+  <input type="file" id="tFile" accept=".xlsx">
+  <label class="small" style="display:flex;gap:6px;align-items:flex-start;margin-top:12px"><input type="checkbox" id="tTeam" ${x.extTeam?'checked':''}><span>Give the team these tabs in their Excel download too (they may hold other regions' figures). Admins always get them.</span></label>
+  <div class="row" style="margin-top:14px"><span class="sp"></span><button class="btn" id="tCx">Cancel</button><button class="btn p" id="tOk">Save</button></div>`,true);
+  el.querySelector('#tCx').onclick=close;
+  el.querySelector('#tOk').onclick=async()=>{const f=el.querySelector('#tFile').files[0];const team=el.querySelector('#tTeam').checked;const btn=el.querySelector('#tOk');btn.disabled=true;
+   try{if(f){const r=await fetch(`/api/worksheets/${x.id}/tabs?team=${team?1:0}`,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/octet-stream','X-Requested-With':'aculife-ib'},body:f});let j=null;try{j=await r.json();}catch(e){}
+     if(!r.ok)throw new Error((j&&j.error)||'Could not read the file');toast(`Tabs kept: ${j.tabs.join(', ')}`+(j.missing&&j.missing.length?` · not found in the file: ${j.missing.join(', ')}`:''),!!(j.missing&&j.missing.length));}
+    else await api('PUT','/api/worksheets/'+x.id,{extTeam:team});
+    if(WSV.sheet&&WSV.sheet.id===x.id)WSV.sheet=null;await wsLoadList();close();wsView(v,m);}catch(e){toast(e.message,true);btn.disabled=false;}};});
  v.querySelectorAll('[data-wse]').forEach(b=>b.onclick=()=>{const x=w(b.dataset.wse);const {el,close}=modal(`<h2 style="margin-top:0">Edit working sheet</h2>
   <label class="f">Title<input id="wTitle" value="${esc(x.title)}"></label><label class="f" style="margin-top:8px">Due date<input type="date" id="wDue" value="${esc(x.due||'')}"></label>
   <label class="f" style="margin-top:8px">Instructions for the team<textarea id="wIns" rows="4">${esc(x.instructions||'')}</textarea></label>
@@ -1258,43 +1271,51 @@ function wsUpload(v,m){
     <label class="f">Sheet<select id="wSheet">${P.sheets.map(s=>`<option>${esc(s.name)}</option>`).join('')}</select></label>
     <label class="f">Header row<input type="number" min="1" id="wHr" value="${P.sheets[0].headerRow+1}"></label></div>
     <div id="wCols" style="margin-top:10px"></div>
-    <div class="grid" style="grid-template-columns:1fr 2fr;gap:10px;margin-top:10px"><label class="f">Due date<input type="date" id="wDue"></label><label class="f">Instructions for the team<textarea id="wIns" rows="2" placeholder="What should they fill, and by when?"></textarea></label></div>`;
+    <div class="grid" style="grid-template-columns:1fr 2fr;gap:10px;margin-top:10px"><label class="f">Due date<input type="date" id="wDue"></label><label class="f">Instructions for the team<textarea id="wIns" rows="2" placeholder="What should they fill, and by when?"></textarea></label></div>
+    <label class="small" style="display:flex;gap:6px;align-items:flex-start;margin-top:10px"><input type="checkbox" id="wExtT"><span>If the formulas use other tabs of this file (e.g. Base, Settings), the portal keeps those tabs so the formulas keep working in the Excel download. <b>Tick to give the team those tabs in their download too</b> (they may hold other regions' figures). Admins always get them.</span></label>`;
    g('wSheet').onchange=()=>{const s=P.sheets.find(x=>x.name===g('wSheet').value);g('wHr').value=s.headerRow+1;step();};g('wHr').onchange=step;step();g('wGo').disabled=false;
   }catch(e){g('wStep').innerHTML=`<span style="color:var(--bad)">${esc(e.message)}</span>`;}};
  g('wGo').onclick=async()=>{const editable=[...el.querySelectorAll('[data-wc]')].filter(x=>x.checked).map(x=>+x.dataset.wc);
   const addCols=g('wAdd').value.split(',').map(x=>x.trim()).filter(Boolean);
   if(!editable.length&&!addCols.length){toast('Tick at least one column for the team to fill',true);return;}
   g('wGo').disabled=true;
-  try{const j=await api('POST','/api/worksheets',{token:P.token,sheet:g('wSheet').value,headerRow:(+g('wHr').value||1)-1,title:g('wTitle').value,countryCol:+g('wCc').value,regionCol:+g('wRc').value,editable,addCols,due:g('wDue').value,instructions:g('wIns').value});
-   toast(`Sent to the team – ${j.rows} rows`+(j.unmapped&&j.unmapped.length?`. ${j.unmapped.length} countr${j.unmapped.length===1?'y was':'ies were'} not recognised – use “Assign regions” on the sheet to send those rows`:''),!!(j.unmapped&&j.unmapped.length));await wsLoadList();close();}catch(e){toast(e.message,true);g('wGo').disabled=false;}};
+  try{const j=await api('POST','/api/worksheets',{token:P.token,sheet:g('wSheet').value,headerRow:(+g('wHr').value||1)-1,title:g('wTitle').value,countryCol:+g('wCc').value,regionCol:+g('wRc').value,editable,addCols,due:g('wDue').value,instructions:g('wIns').value,extTeam:g('wExtT').checked});
+   toast(`Sent to the team – ${j.rows} rows`+(j.tabs&&j.tabs.length?` · tabs kept for the formulas: ${j.tabs.join(', ')}`:'')+(j.unmapped&&j.unmapped.length?`. ${j.unmapped.length} countr${j.unmapped.length===1?'y was':'ies were'} not recognised – use “Assign regions” on the sheet to send those rows`:''),!!(j.unmapped&&j.unmapped.length));await wsLoadList();close();}catch(e){toast(e.message,true);g('wGo').disabled=false;}};
 }
 function wsSheetView(v,m){
  const admin=m.role==='Admin';
  if(!WSV.sheet||WSV.sheet.id!==WSV.open){v.innerHTML='<div class="card muted">Opening sheet…</div>';api('GET','/api/worksheets/'+WSV.open).then(x=>{WSV.sheet=x;if(v.isConnected)wsSheetView(v,m);}).catch(e=>{toast(e.message,true);WSV.open=null;wsView(v,m);});return;}
- const W=WSV.sheet;const cols=W.cols;const canEdit=W.status==='open'||admin;
+ const W=WSV.sheet;const cols=W.cols;const canEdit=W.status==='open'||admin;if(window.WSE&&WSE.setExt)WSE.setExt(W.extVals||null);
  const done=d=>cols.every((c,i)=>!c.e||wsFilledV(d[i]));
  const val=(r,i)=>{const k=r.id+':'+i;return k in WSV.dirty?WSV.dirty[k]:r.d[i];};
  const regions=[...new Set(W.rows.map(r=>r.region))].sort();
  const countries=[...new Set(W.rows.filter(r=>WSV.f.region==='ALL'||r.region===WSV.f.region).map(r=>r.country||'—'))].sort();
  const q=WSV.f.q.toLowerCase();WSV.cf=WSV.cf||{};
  // displayed value of a cell (formulas calculated) – used by column filters and sorting
- const fullC=new Map();const full=r=>{let x=fullC.get(r.id);if(!x){x=cols.some(c=>c.f)?wsRowC(cols,cols.map((_,j)=>val(r,j)),r):cols.map((_,j)=>val(r,j));fullC.set(r.id,x);}return x;};
+ const fullC=new Map();const dfull=r=>{let x=fullC.get(r.id);if(!x){x=cols.some(c=>c.f)?wsRowC(cols,cols.map((_,j)=>val(r,j)),r):cols.map((_,j)=>val(r,j));fullC.set(r.id,x);}return x;};
+ // total rows inside the data (e.g. "Total" under each country): calculated from the rows they add up, never edited, not in Σ
+ const isTot=r=>!!(window.WSE&&WSE.isTotalRow&&WSE.isTotalRow(cols,r,W));const hasTot=W.rows.some(isTot);
+ let TV=new Map();const calcTV=shown=>{TV=new Map();if(!hasTot)return;const t=WSE.calcTotals(cols,W.rows,dfull,W,shown||null);if(t.vals)W.rows.forEach((r,k)=>{if(t.isT[k])TV.set(r.id,t.vals[k]);});};calcTV(null);
+ const full=r=>TV.get(r.id)||dfull(r);
  const disp=(r,i)=>{const x=full(r)[i];const s_=wsShow(cols[i],x);return s_===''?'(Blanks)':s_;};
  const cfKeys=Object.keys(WSV.cf).filter(k=>WSV.cf[k]&&WSV.cf[k].length!==undefined);
  const base=W.rows.filter(r=>(WSV.f.region==='ALL'||r.region===WSV.f.region)&&(WSV.f.country==='ALL'||(r.country||'—')===WSV.f.country)
-  &&(WSV.f.show==='all'||(WSV.f.show==='pending'?!done(r.d.map((_,i)=>val(r,i))):done(r.d.map((_,i)=>val(r,i)))))&&(!q||r.d.some(x=>String(x).toLowerCase().includes(q))));
+  &&(WSV.f.show==='all'||(!isTot(r)&&(WSV.f.show==='pending'?!done(r.d.map((_,i)=>val(r,i))):done(r.d.map((_,i)=>val(r,i))))))&&(!q||r.d.some(x=>String(x).toLowerCase().includes(q))));
  const passCF=(r,skip)=>cfKeys.every(k=>+k===skip||WSV.cf[k].includes(disp(r,+k)));
  let rows=base.filter(r=>passCF(r,-1));
  if(WSV.sort){const {i,dir}=WSV.sort;const kv=r=>{const x=full(r)[i];const n=typeof x==='number'?x:(x!==''&&x!=null&&!isNaN(Number(x))?Number(x):null);return n;};
   rows=rows.slice().sort((a,b)=>{const na=kv(a),nb=kv(b);let c_;if(na!==null&&nb!==null)c_=na-nb;else if(na!==null)c_=-1;else if(nb!==null)c_=1;else c_=String(full(a)[i]??'').localeCompare(String(full(b)[i]??''));return dir*c_;});}
+ calcTV(new Set(rows));
  const frz=WSV.frz??(()=>{try{const x=localStorage.getItem('ws_frz');return x===null?3:+x;}catch(e){return 3;}})();WSV.frz=frz;
  const lims=[200,500,1000,0];
  // live TOTAL line over all rows currently shown by the filters (like Excel SUBTOTAL on visible rows)
- const wsTot=()=>window.WSE&&WSE.totals?WSE.totals(cols,W,rows.map(full),rows).vals:cols.map(()=>'');
+ const wsTot=()=>{const dr=rows.filter(r=>!isTot(r));return window.WSE&&WSE.totals?WSE.totals(cols,W,dr.map(full),dr).vals:cols.map(()=>'');};
  const TS='position:sticky;bottom:0;background:#fff2cc;font-weight:700;border-top:2px solid #e0b84a;z-index:3';
  const wsTotHtml=()=>{const t=wsTot();const lab=t.findIndex(x=>typeof x==='string'&&/total/i.test(x));
-  return `<td class="small" style="${TS}" title="Total of the ${rows.length} rows shown">Σ</td>${regions.length>1?`<td class="small" style="${TS}">${lab<0?'TOTAL':''}</td>`:''}${cols.map((c,i)=>{const x=t[i];const txt=typeof x==='number'?wsShow(c,x):esc(String(x||''));return `<td class="small" data-wt="${i}" style="${TS};${typeof x==='number'?'text-align:right':''}">${i===0&&!txt&&lab<0&&regions.length<=1?'TOTAL':txt}</td>`;}).join('')}<td style="${TS}"></td>`;};
- const nd=Object.keys(WSV.dirty).length;const ndone=W.rows.filter(r=>done(r.d.map((_,i)=>val(r,i)))).length;
+  return `<td class="small" style="${TS}" title="Total of the ${rows.filter(r=>!isTot(r)).length} rows shown (total lines inside the sheet are not added again)">Σ</td>${regions.length>1?`<td class="small" style="${TS}">${lab<0?'TOTAL':''}</td>`:''}${cols.map((c,i)=>{const x=t[i];const txt=typeof x==='number'?wsShow(c,x):esc(String(x||''));return `<td class="small" data-wt="${i}" style="${TS};${typeof x==='number'?'text-align:right':''}">${i===0&&!txt&&lab<0&&regions.length<=1?'TOTAL':txt}</td>`;}).join('')}<td style="${TS}"></td>`;};
+ const nd=Object.keys(WSV.dirty).length;const dataRows=W.rows.filter(r=>!isTot(r));const ndone=dataRows.filter(r=>done(r.d.map((_,i)=>val(r,i)))).length;
+ const TR='background:#fff2cc;font-weight:700';
+ const wsTotRow=(r,ix)=>{const x=full(r);return `<tr data-rid="${r.id}" data-tot="1"><td class="small muted" style="${TR}">${ix+1}</td>${regions.length>1?`<td class="small" style="${TR}">${esc(r.region)}</td>`:''}${cols.map((c,i)=>`<td class="small" data-wtr="${r.id}:${i}" style="${TR};${typeof x[i]==='number'?'text-align:right':''}" title="Total line – calculated automatically">${esc(wsShow(c,x[i]))}</td>`).join('')}<td style="${TR}"></td></tr>`;};
  // remember where the person is (scroll position and the cell being typed in) so a redraw never jumps back to the start
  const oldTbl=v.querySelector('.tbl[data-ws="'+W.id+'"]');let pos=oldTbl?{t:oldTbl.scrollTop,l:oldTbl.scrollLeft,y:window.scrollY}:(WSV.pos&&WSV.pos.id===W.id?WSV.pos:null);if(pos&&WSV.toTop)pos={...pos,t:0};WSV.toTop=false;
  const ae=document.activeElement;const foc=oldTbl&&ae&&ae.dataset&&ae.dataset.wr?{r:ae.dataset.wr,i:ae.dataset.wi,s:(()=>{try{return ae.selectionStart;}catch(e){return null;}})()}:(WSV.foc&&WSV.foc.id===W.id&&(!ae||ae===document.body)?WSV.foc:null);
@@ -1303,7 +1324,7 @@ function wsSheetView(v,m){
   <button class="btn sm" id="wsBack">← All working sheets</button>
   <div style="font-size:17px;font-weight:700;color:var(--navy)">${esc(W.title)}</div>${W.status==='closed'?'<span class="chip" style="background:#eee">Closed – view only</span>':''}
   <span class="sp"></span>${W.due?`<span class="small">Due <b>${fmtD(W.due)}</b></span>`:''}
-  <span class="small"><b>${ndone}</b> / ${W.rows.length} rows complete</span>
+  <span class="small"><b>${ndone}</b> / ${dataRows.length} rows complete</span>
  </div>
  ${W.instructions?`<div class="card small" style="padding:10px 14px;margin-bottom:10px;background:#fffbea;white-space:pre-wrap">${esc(W.instructions)}</div>`:''}
  <div class="card" style="padding:10px 14px;margin-bottom:10px"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
@@ -1319,7 +1340,7 @@ function wsSheetView(v,m){
   ${canEdit?`<button class="btn p sm" id="wsSave" ${nd?'':'disabled'}>💾 Save changes${nd?` (${nd})`:''}</button>`:''}
  </div></div>
  <div class="tbl" data-ws="${esc(W.id)}" style="max-height:64vh"><table class="ws"><thead><tr><th>#</th>${regions.length>1?'<th>Region</th>':''}${cols.map((c,i)=>{const on=WSV.cf[i]&&WSV.cf[i].length!==undefined;const so=WSV.sort&&WSV.sort.i===i?(WSV.sort.dir>0?' ▲':' ▼'):'';return `<th data-ci="${i}" style="${c.e?'background:var(--teal);color:#fff':c.f?'background:#ebe6f5':''};white-space:nowrap" title="${c.e?'To be filled':c.f?'Calculated automatically':''}">${esc(c.n)}${c.e?' ✎':c.f?' ƒ':''}${so} <button class="wsfb" data-cf="${i}" title="Filter / sort this column" style="border:1px solid ${on?'#f39c12':'#c9d3dd'};background:${on?'#f39c12':'#fff'};color:${on?'#fff':'#41566b'};border-radius:4px;font-size:10px;padding:0 4px;margin-left:4px;cursor:pointer;line-height:16px">▾</button></th>`;}).join('')}<th>Updated</th></tr></thead><tbody>
- ${rows.slice(0,WSV.lim).map((r,ix)=>`<tr data-rid="${r.id}">${`<td class="small muted">${ix+1}</td>`}${regions.length>1?`<td class="small">${esc(r.region)}</td>`:''}${cols.map((c,i)=>{const x=val(r,i);const dirty=(r.id+':'+i) in WSV.dirty;
+ ${rows.slice(0,WSV.lim).map((r,ix)=>isTot(r)?wsTotRow(r,ix):`<tr data-rid="${r.id}">${`<td class="small muted">${ix+1}</td>`}${regions.length>1?`<td class="small">${esc(r.region)}</td>`:''}${cols.map((c,i)=>{const x=val(r,i);const dirty=(r.id+':'+i) in WSV.dirty;
    if(c.e&&canEdit)return `<td style="padding:2px;background:${dirty?'#fff4d6':wsFilledV(x)?'#eef8f6':'#fff'}"><input data-wr="${r.id}" data-wi="${i}" ${wsDateCol(c.n)?'type="date"':''} value="${esc(x===undefined?'':String(x))}" style="width:100%;min-width:${wsDateCol(c.n)?130:150}px;border:1px solid ${wsFilledV(x)?'#cfe6e1':'#f0c36d'};border-radius:5px;padding:5px 6px;font:inherit;background:transparent"></td>`;
    if(c.f&&!c.e){const fx=wsRowC(cols,cols.map((_,j)=>val(r,j)),r)[i];const ft=(r.fx&&r.fx[i])||(typeof c.f==='string'?c.f:'');return `<td class="small" data-wf="${r.id}:${i}" style="background:#f6f4fb;text-align:right" title="${ft?'Formula: ='+esc(String(ft).replace(/\[\[(\d+)\]\]/g,(m,k)=>'col '+(+k+1))):'Calculated'}">${esc(wsShow(c,fx))}</td>`;}
    return `<td class="small" style="${c.e?'background:#eef8f6':''};${typeof x==='number'?'text-align:right':''}">${esc(wsShow(c,x))}</td>`;}).join('')}
@@ -1352,7 +1373,8 @@ function wsSheetView(v,m){
   inp.onkeyup=inp.onclick=()=>{if(WSV.foc)try{WSV.foc.s=inp.selectionStart;}catch(e){}};
   inp.oninput=inp.onchange=()=>{if(WSV.foc)try{WSV.foc.s=inp.selectionStart;}catch(e){}const r=W.rows.find(x=>x.id===inp.dataset.wr);const i=+inp.dataset.wi;const k=r.id+':'+i;fullC.delete(r.id);
    if(String(inp.value)===String(r.d[i]===undefined?'':r.d[i]))delete WSV.dirty[k];else WSV.dirty[k]=inp.value;
-   const full=wsRowC(cols,cols.map((_,q)=>val(r,q)),r);v.querySelectorAll(`[data-wf^="${r.id}:"]`).forEach(td=>{const j=+td.dataset.wf.split(':')[1];td.textContent=wsShow(cols[j],full[j]);});updTot();
+   const full=wsRowC(cols,cols.map((_,q)=>val(r,q)),r);v.querySelectorAll(`[data-wf^="${r.id}:"]`).forEach(td=>{const j=+td.dataset.wf.split(':')[1];td.textContent=wsShow(cols[j],full[j]);});
+   if(hasTot){calcTV(new Set(rows));v.querySelectorAll('[data-wtr]').forEach(td=>{const [id,j]=td.dataset.wtr.split(':');const t=TV.get(id);if(t)td.textContent=wsShow(cols[+j],t[+j]);});}updTot();
    const sb=$('#wsSave');const n=Object.keys(WSV.dirty).length;if(sb){sb.disabled=!n;sb.textContent='💾 Save changes'+(n?` (${n})`:'');}inp.parentElement.style.background=k in WSV.dirty?'#fff4d6':'';};});
  const sv=$('#wsSave');if(sv)sv.onclick=async()=>{const by={};for(const [k,x] of Object.entries(WSV.dirty)){const [id,i]=k.split(':');(by[id]=by[id]||{})[i]=x;}
   try{sv.disabled=true;const j=await api('PUT',`/api/worksheets/${W.id}/rows`,{items:Object.entries(by).map(([id,v_])=>({id,v:v_}))});
