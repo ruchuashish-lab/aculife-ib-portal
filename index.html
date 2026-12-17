@@ -253,7 +253,8 @@ async function safe(p,okMsg){
  catch(e){toast(e.message||'Could not save right now. Please try again.',true);return false;}
 }
 // no background refresh while someone is typing a price approval form
-const bgOk=()=>S.user&&!modalOpen&&document.visibilityState==='visible'&&!(S.route==='price-approval'&&typeof PAV!=='undefined'&&PAV.mode==='form');
+// …and none while a working sheet is open (redrawing would throw the person back to the first row)
+const bgOk=()=>S.user&&!modalOpen&&document.visibilityState==='visible'&&!(S.route==='price-approval'&&typeof PAV!=='undefined'&&PAV.mode==='form')&&!(S.route==='working-sheets'&&typeof WSV!=='undefined'&&WSV&&WSV.open);
 setInterval(()=>{if(bgOk())refresh();},60000);
 document.addEventListener('visibilitychange',()=>{if(bgOk())refresh();});
 
@@ -1294,6 +1295,9 @@ function wsSheetView(v,m){
  const wsTotHtml=()=>{const t=wsTot();const lab=t.findIndex(x=>typeof x==='string'&&/total/i.test(x));
   return `<td class="small" style="${TS}" title="Total of the ${rows.length} rows shown">Σ</td>${regions.length>1?`<td class="small" style="${TS}">${lab<0?'TOTAL':''}</td>`:''}${cols.map((c,i)=>{const x=t[i];const txt=typeof x==='number'?wsShow(c,x):esc(String(x||''));return `<td class="small" data-wt="${i}" style="${TS};${typeof x==='number'?'text-align:right':''}">${i===0&&!txt&&lab<0&&regions.length<=1?'TOTAL':txt}</td>`;}).join('')}<td style="${TS}"></td>`;};
  const nd=Object.keys(WSV.dirty).length;const ndone=W.rows.filter(r=>done(r.d.map((_,i)=>val(r,i)))).length;
+ // remember where the person is (scroll position and the cell being typed in) so a redraw never jumps back to the start
+ const oldTbl=v.querySelector('.tbl[data-ws="'+W.id+'"]');let pos=oldTbl?{t:oldTbl.scrollTop,l:oldTbl.scrollLeft,y:window.scrollY}:(WSV.pos&&WSV.pos.id===W.id?WSV.pos:null);if(pos&&WSV.toTop)pos={...pos,t:0};WSV.toTop=false;
+ const ae=document.activeElement;const foc=oldTbl&&ae&&ae.dataset&&ae.dataset.wr?{r:ae.dataset.wr,i:ae.dataset.wi,s:(()=>{try{return ae.selectionStart;}catch(e){return null;}})()}:(WSV.foc&&WSV.foc.id===W.id&&(!ae||ae===document.body)?WSV.foc:null);
  v.innerHTML=`
  <div class="row" style="gap:8px;margin-bottom:10px;flex-wrap:wrap;align-items:center">
   <button class="btn sm" id="wsBack">← All working sheets</button>
@@ -1314,7 +1318,7 @@ function wsSheetView(v,m){
   <button class="btn sm" id="wsX">⬇ Excel</button>
   ${canEdit?`<button class="btn p sm" id="wsSave" ${nd?'':'disabled'}>💾 Save changes${nd?` (${nd})`:''}</button>`:''}
  </div></div>
- <div class="tbl" style="max-height:64vh"><table class="ws"><thead><tr><th>#</th>${regions.length>1?'<th>Region</th>':''}${cols.map((c,i)=>{const on=WSV.cf[i]&&WSV.cf[i].length!==undefined;const so=WSV.sort&&WSV.sort.i===i?(WSV.sort.dir>0?' ▲':' ▼'):'';return `<th data-ci="${i}" style="${c.e?'background:var(--teal);color:#fff':c.f?'background:#ebe6f5':''};white-space:nowrap" title="${c.e?'To be filled':c.f?'Calculated automatically':''}">${esc(c.n)}${c.e?' ✎':c.f?' ƒ':''}${so} <button class="wsfb" data-cf="${i}" title="Filter / sort this column" style="border:1px solid ${on?'#f39c12':'#c9d3dd'};background:${on?'#f39c12':'#fff'};color:${on?'#fff':'#41566b'};border-radius:4px;font-size:10px;padding:0 4px;margin-left:4px;cursor:pointer;line-height:16px">▾</button></th>`;}).join('')}<th>Updated</th></tr></thead><tbody>
+ <div class="tbl" data-ws="${esc(W.id)}" style="max-height:64vh"><table class="ws"><thead><tr><th>#</th>${regions.length>1?'<th>Region</th>':''}${cols.map((c,i)=>{const on=WSV.cf[i]&&WSV.cf[i].length!==undefined;const so=WSV.sort&&WSV.sort.i===i?(WSV.sort.dir>0?' ▲':' ▼'):'';return `<th data-ci="${i}" style="${c.e?'background:var(--teal);color:#fff':c.f?'background:#ebe6f5':''};white-space:nowrap" title="${c.e?'To be filled':c.f?'Calculated automatically':''}">${esc(c.n)}${c.e?' ✎':c.f?' ƒ':''}${so} <button class="wsfb" data-cf="${i}" title="Filter / sort this column" style="border:1px solid ${on?'#f39c12':'#c9d3dd'};background:${on?'#f39c12':'#fff'};color:${on?'#fff':'#41566b'};border-radius:4px;font-size:10px;padding:0 4px;margin-left:4px;cursor:pointer;line-height:16px">▾</button></th>`;}).join('')}<th>Updated</th></tr></thead><tbody>
  ${rows.slice(0,WSV.lim).map((r,ix)=>`<tr data-rid="${r.id}">${`<td class="small muted">${ix+1}</td>`}${regions.length>1?`<td class="small">${esc(r.region)}</td>`:''}${cols.map((c,i)=>{const x=val(r,i);const dirty=(r.id+':'+i) in WSV.dirty;
    if(c.e&&canEdit)return `<td style="padding:2px;background:${dirty?'#fff4d6':wsFilledV(x)?'#eef8f6':'#fff'}"><input data-wr="${r.id}" data-wi="${i}" ${wsDateCol(c.n)?'type="date"':''} value="${esc(x===undefined?'':String(x))}" style="width:100%;min-width:${wsDateCol(c.n)?130:150}px;border:1px solid ${wsFilledV(x)?'#cfe6e1':'#f0c36d'};border-radius:5px;padding:5px 6px;font:inherit;background:transparent"></td>`;
    if(c.f&&!c.e){const fx=wsRowC(cols,cols.map((_,j)=>val(r,j)),r)[i];const ft=(r.fx&&r.fx[i])||(typeof c.f==='string'?c.f:'');return `<td class="small" data-wf="${r.id}:${i}" style="background:#f6f4fb;text-align:right" title="${ft?'Formula: ='+esc(String(ft).replace(/\[\[(\d+)\]\]/g,(m,k)=>'col '+(+k+1))):'Calculated'}">${esc(wsShow(c,fx))}</td>`;}
@@ -1323,18 +1327,20 @@ function wsSheetView(v,m){
  ${!rows.length?`<tr><td colspan="${cols.length+3}" class="muted" style="text-align:center;padding:24px">No rows match.</td></tr>`:''}
  </tbody>${rows.length?`<tfoot><tr>${wsTotHtml()}</tr></tfoot>`:''}</table></div>
  ${rows.length>WSV.lim?`<div style="text-align:center;margin-top:10px"><button class="btn sm" id="wsMore">Show ${Math.min(200,rows.length-WSV.lim)} more of ${rows.length-WSV.lim} remaining</button></div>`:''}`;
- const rer=()=>wsSheetView(v,m);
- $('#wsBack').onclick=()=>{if(Object.keys(WSV.dirty).length&&!confirm('You have unsaved changes. Leave without saving?'))return;WSV.open=null;WSV.sheet=null;WSV.dirty={};wsLoadList().then(()=>wsView(v,m));};
- const r1=$('#wsReg');if(r1)r1.onchange=e=>{WSV.f.region=e.target.value;WSV.f.country='ALL';WSV.lim=200;rer();};
- $('#wsCty').onchange=e=>{WSV.f.country=e.target.value;WSV.lim=200;rer();};
- $('#wsShow').onchange=e=>{WSV.f.show=e.target.value;rer();};
- let qt;$('#wsQ').oninput=e=>{clearTimeout(qt);const val_=e.target.value;qt=setTimeout(()=>{WSV.f.q=val_.trim();rer();const qq=$('#wsQ');if(qq){qq.focus();qq.setSelectionRange(qq.value.length,qq.value.length);}},450);};
+ {const t=v.querySelector('.tbl');if(t){if(pos){t.scrollTop=pos.t;t.scrollLeft=pos.l;}t.onscroll=()=>{WSV.pos={id:W.id,t:t.scrollTop,l:t.scrollLeft,y:window.scrollY};};}if(pos)window.scrollTo(window.scrollX,pos.y);}
+ if(foc){const inp=v.querySelector(`[data-wr="${CSS.escape(foc.r)}"][data-wi="${CSS.escape(foc.i)}"]`);if(inp){inp.focus({preventScroll:true});if(foc.s!=null)try{inp.setSelectionRange(foc.s,foc.s);}catch(e){}}}
+ const rer=()=>wsSheetView(v,m);const rerTop=()=>{WSV.toTop=true;rer();}; // filters: back to the first matching row, same columns in view
+ $('#wsBack').onclick=()=>{if(Object.keys(WSV.dirty).length&&!confirm('You have unsaved changes. Leave without saving?'))return;WSV.open=null;WSV.sheet=null;WSV.dirty={};WSV.pos=null;WSV.foc=null;wsLoadList().then(()=>wsView(v,m));};
+ const r1=$('#wsReg');if(r1)r1.onchange=e=>{WSV.f.region=e.target.value;WSV.f.country='ALL';WSV.lim=200;rerTop();};
+ $('#wsCty').onchange=e=>{WSV.f.country=e.target.value;WSV.lim=200;rerTop();};
+ $('#wsShow').onchange=e=>{WSV.f.show=e.target.value;rerTop();};
+ let qt;$('#wsQ').oninput=e=>{clearTimeout(qt);const val_=e.target.value;qt=setTimeout(()=>{WSV.f.q=val_.trim();rerTop();const qq=$('#wsQ');if(qq){qq.focus();qq.setSelectionRange(qq.value.length,qq.value.length);}},450);};
  $('#wsX').onclick=async()=>{if(Object.keys(WSV.dirty).length){toast('Save your changes first',true);return;}wsDownload(W.id,WSV.f.region,WSV.f.country==='—'?'ALL':WSV.f.country);};
  const more=$('#wsMore');if(more)more.onclick=()=>{WSV.lim+=200;rer();};
  $('#wsFrz').onchange=e=>{WSV.frz=+e.target.value;try{localStorage.setItem('ws_frz',String(WSV.frz));}catch(_){}rer();};
  $('#wsLim').onchange=e=>{WSV.lim=+e.target.value||1e9;rer();};
- const cl=$('#wsClrF');if(cl)cl.onclick=()=>{WSV.cf={};WSV.sort=null;rer();};
- v.querySelectorAll('[data-cf]').forEach(b=>b.onclick=e=>{e.stopPropagation();wsColMenu(b,+b.dataset.cf,cols,base,passCF,disp,rer);});
+ const cl=$('#wsClrF');if(cl)cl.onclick=()=>{WSV.cf={};WSV.sort=null;rerTop();};
+ v.querySelectorAll('[data-cf]').forEach(b=>b.onclick=e=>{e.stopPropagation();wsColMenu(b,+b.dataset.cf,cols,base,passCF,disp,rerTop);});
  // freeze: header row is always fixed; first N columns (plus # and Region) stay visible when scrolling sideways
  requestAnimationFrame(()=>{const tb=v.querySelector('table.ws');if(!tb)return;const ths=[...tb.querySelectorAll('thead th')];const nFix=1+(regions.length>1?1:0)+frz;let left=0;const lefts=[];
   for(let c=0;c<Math.min(nFix,ths.length);c++){lefts.push(left);left+=ths[c].getBoundingClientRect().width;}
@@ -1342,7 +1348,9 @@ function wsSheetView(v,m){
     if(el.tagName==='TD'&&!el.style.background)el.style.background='#fff';if(c===lefts.length-1)el.style.boxShadow='2px 0 0 #cfd8e3';}});
   tb.querySelectorAll('thead th').forEach(th=>{if(!th.style.zIndex)th.style.zIndex=3;});});
  const updTot=()=>{const t=wsTot();v.querySelectorAll('[data-wt]').forEach(td=>{const j=+td.dataset.wt;const x=t[j];if(typeof x==='number'){td.textContent=wsShow(cols[j],x);td.style.textAlign='right';}else if(td.textContent!=='TOTAL')td.textContent=String(x||'');});};
- v.querySelectorAll('[data-wr]').forEach(inp=>{inp.oninput=inp.onchange=()=>{const r=W.rows.find(x=>x.id===inp.dataset.wr);const i=+inp.dataset.wi;const k=r.id+':'+i;fullC.delete(r.id);
+ v.querySelectorAll('[data-wr]').forEach(inp=>{inp.onfocus=()=>{WSV.foc={id:W.id,r:inp.dataset.wr,i:inp.dataset.wi,s:null};};inp.onblur=()=>{setTimeout(()=>{if(inp.isConnected&&WSV.foc&&WSV.foc.r===inp.dataset.wr&&WSV.foc.i===inp.dataset.wi&&document.activeElement!==inp)WSV.foc=null;},0);};
+  inp.onkeyup=inp.onclick=()=>{if(WSV.foc)try{WSV.foc.s=inp.selectionStart;}catch(e){}};
+  inp.oninput=inp.onchange=()=>{if(WSV.foc)try{WSV.foc.s=inp.selectionStart;}catch(e){}const r=W.rows.find(x=>x.id===inp.dataset.wr);const i=+inp.dataset.wi;const k=r.id+':'+i;fullC.delete(r.id);
    if(String(inp.value)===String(r.d[i]===undefined?'':r.d[i]))delete WSV.dirty[k];else WSV.dirty[k]=inp.value;
    const full=wsRowC(cols,cols.map((_,q)=>val(r,q)),r);v.querySelectorAll(`[data-wf^="${r.id}:"]`).forEach(td=>{const j=+td.dataset.wf.split(':')[1];td.textContent=wsShow(cols[j],full[j]);});updTot();
    const sb=$('#wsSave');const n=Object.keys(WSV.dirty).length;if(sb){sb.disabled=!n;sb.textContent='💾 Save changes'+(n?` (${n})`:'');}inp.parentElement.style.background=k in WSV.dirty?'#fff4d6':'';};});

@@ -181,14 +181,60 @@
     s = mapRefs(s, x => (x.sh || x.dr ? x.m : x.r === from ? `${x.dc}${x.c}${to}` : x.m));
     return s.replace(/\u0002(\d+)\u0002/g, (m, i) => keep[+i]);
   }
+  /* Re-point a formula from the uploaded sheet to the rows of the download. `map` gives, for every original row
+     that is in the download (data rows and TOTAL rows), its new row; rows up to the header row stay where they were.
+     A range keeps covering the same rows (e.g. SUBTOTAL(9,H2:H7399) -> H2:H<last row downloaded>). Returns null when a
+     reference points to a row that is not in the download (another region's row) or to another sheet. */
+  const RNG = /((?:'[^']+'|[A-Za-z_][A-Za-z0-9_.]*)!)?(\$?)([A-Z]{1,3})(\$?)(\d{1,7}):(\$?)([A-Z]{1,3})(\$?)(\d{1,7})(?![A-Za-z0-9_(])/g;
+  function remap(f, map, hdr, keys) {
+    let s = String(f).replace(/^=/, '');
+    if (/!/.test(s.replace(/"(?:[^"]|"")*"/g, ''))) return null;
+    let lost = false; const keep = [];
+    const one = r => (r <= hdr ? r : map.has(r) ? map.get(r) : null);
+    const lowest = (a, b) => { let lo = 0, hi = keys.length; while (lo < hi) { const m = (lo + hi) >> 1; if (keys[m] < a) lo = m + 1; else hi = m; } return lo < keys.length && keys[lo] <= b ? keys[lo] : null; };
+    const highest = (a, b) => { let lo = 0, hi = keys.length; while (lo < hi) { const m = (lo + hi) >> 1; if (keys[m] <= b) lo = m + 1; else hi = m; } return lo > 0 && keys[lo - 1] >= a ? keys[lo - 1] : null; };
+    s = s.split(/("(?:[^"]|"")*")/).map((part, i) => (i % 2 ? part : part.replace(RNG, (m, sh, d1, c1, e1, r1, d2, c2, e2, r2, off, str) => {
+      const prev = off > 0 ? str[off - 1] : ''; if (/[A-Za-z0-9_]/.test(prev)) return m;
+      let a = +r1, b = +r2; if (a > b) [a, b] = [b, a];
+      let na, nb;
+      if (b <= hdr) { na = a; nb = b; }
+      else {
+        const lo = lowest(Math.max(a, hdr + 1), b), hi = highest(Math.max(a, hdr + 1), b);
+        if (lo === null) { lost = true; return m; }
+        na = a <= hdr ? a : map.get(lo); nb = map.get(hi);
+      }
+      keep.push(`${d1}${c1}${e1}${na}:${d2}${c2}${e2}${nb}`); return `\u0002${keep.length - 1}\u0002`;
+    }))).join('');
+    s = mapRefs(s, x => { const n = one(x.r); if (n === null) { lost = true; return x.m; } return `${x.dc}${x.c}${x.dr}${n}`; });
+    if (lost) return null;
+    return s.replace(/\u0002(\d+)\u0002/g, (m, k) => keep[+k]);
+  }
   const isDate = s => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
-  const excelVal = v => { if (typeof v === 'number') return v; if (typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v) && v.length < 16) return +v; if (isDate(v)) return new Date(v + 'T00:00:00Z'); return v; };
+  // value for an Excel cell. Empty stays truly empty (an empty *text* cell makes =A1+B1 show #VALUE! in Excel);
+  // numbers typed as text (also with thousands commas or spaces) become real numbers so formulas can use them.
+  const excelVal = v => {
+    if (v === null || v === undefined) return null;
+    if (typeof v === 'number') return isFinite(v) ? v : null;
+    if (typeof v !== 'string') return v;
+    const t = v.trim(); if (t === '') return null;
+    if (/^-?\d+(\.\d+)?$/.test(t) && t.length < 16) return +t;
+    if (/^-?\d{1,3}(,\d{2,3})+(\.\d+)?$/.test(t) && t.length < 20) return +t.replace(/,/g, '');
+    if (isDate(t)) return new Date(t + 'T00:00:00Z');
+    return v;
+  };
   const done = (cols, d) => cols.every((c, i) => !c.e || filled(d[i]));
   /* Excel download in the uploaded layout: rows above the header (e.g. SUBTOTAL totals), header, data with live formulas */
   async function toXlsx(ExcelJS, w, rows, opt) {
     opt = opt || {}; const meta = w.meta; const cols = meta.cols;
     const wb = new ExcelJS.Workbook(); wb.creator = 'Aculife-IB Portal'; wb.calcProperties.fullCalcOnLoad = true;
     const top = meta.top || []; const T = top.length; const hdrRow = T + 1, first = T + 2, last = Math.max(first, T + 1 + rows.length);
+    // where every original row goes in this download (see remap)
+    const B = meta.bottom || []; const map = new Map(); let maxOr = 0;
+    rows.forEach((r, k) => { if (!r.or) r.or = hdrRow + 1 + k; map.set(+r.or, first + k); maxOr = Math.max(maxOr, +r.or); });
+    const dataLast = first + Math.max(rows.length, 1) - 1; const bPos = [];
+    B.forEach((br, j) => { const gap = j === 0 ? (br.or > maxOr && br.or - maxOr <= 3 ? br.or - maxOr : 1) : Math.max(1, Math.min(3, br.or - B[j - 1].or));
+      bPos.push((j === 0 ? dataLast : bPos[j - 1]) + gap); if (br.or && !map.has(+br.or)) map.set(+br.or, bPos[j]); });
+    const keys = [...map.keys()].sort((a, b) => a - b);
     const ws = wb.addWorksheet((meta.sheet || 'Sheet1').slice(0, 31).replace(/[\\\/\?\*\[\]:]/g, '-'), { views: [{ state: 'frozen', ySplit: hdrRow }] });
     const extra = ['Region (portal)', 'Last updated by', 'Last updated on', 'Complete?'];
     const nC = cols.length;
@@ -196,7 +242,7 @@
     top.forEach((tr, k) => { const r = ws.getRow(k + 1);
       for (const [ci, cell] of Object.entries(tr.cells || {})) {
         const c = r.getCell(+ci + 1);
-        if (cell.f) c.value = { formula: shift(cell.f, 0, { hdr: hdrRow, first, last }), result: cell.v === '' ? undefined : excelVal(cell.v) };
+        if (cell.f) { const nf = remap(cell.f, map, hdrRow, keys); if (nf === null) { lost++; c.value = excelVal(cell.v); } else c.value = { formula: nf, result: excelVal(cell.v) === null ? undefined : excelVal(cell.v) }; }
         else c.value = excelVal(cell.v);
         c.font = { bold: true };
       } });
@@ -212,8 +258,9 @@
       cols.forEach((c, i) => {
         const cell = row.getCell(i + 1); const f = fx[i];
         if (f && !c.e) {
-          if (/!/.test(String(f).replace(/"(?:[^"]|"")*"/g, ''))) { lost++; cell.value = excelVal(full[i]); }
-          else cell.value = { formula: shift(f, xr - r.or), result: full[i] === '' ? undefined : excelVal(full[i]) };
+          const nf = remap(f, map, hdrRow, keys);
+          if (nf === null) { lost++; cell.value = excelVal(full[i]); }
+          else { const rv = excelVal(full[i]); cell.value = { formula: nf, result: rv === null ? undefined : rv }; }
         } else cell.value = excelVal(full[i]);
         if (cell.value instanceof Date) cell.numFmt = 'dd-mmm-yyyy';
         if (c.fmt && !(cell.value instanceof Date)) cell.numFmt = c.fmt;
@@ -224,11 +271,11 @@
       row.getCell(nC + 4).value = done(cols, full) ? 'Yes' : 'No';
     });
     // the sheet's TOTAL row(s) below the data, with formulas pointing to the new data area
-    const B = meta.bottom || []; const dataLast = first + Math.max(rows.length, 1) - 1;
     if (B.length) { const tv = totals(cols, meta, rows.map(r => rowFull(cols, r)), rows).vals;
-      B.forEach((br, j) => { const xr = dataLast + 2 + j; const row = ws.getRow(xr);
+      B.forEach((br, j) => { const xr = bPos[j]; const row = ws.getRow(xr);
         for (const [k, cell] of Object.entries(br.cells || {})) { const i = +k; if (i >= nC) continue; const c = row.getCell(i + 1);
-          if (cell.f) { if (/!/.test(String(cell.f).replace(/"(?:[^"]|"")*"/g, ''))) { lost++; c.value = excelVal(j === 0 ? tv[i] : cell.v); } else c.value = { formula: shiftT(cell.f, br.or, xr, hdrRow, first, dataLast), result: j === 0 && tv[i] !== '' ? excelVal(tv[i]) : undefined }; }
+          if (cell.f) { const nf = br.or ? remap(cell.f, map, hdrRow, keys) : shiftT(cell.f, br.or, xr, hdrRow, first, dataLast);
+            if (nf === null) { lost++; c.value = excelVal(j === 0 ? tv[i] : cell.v); } else { const rv = j === 0 ? excelVal(tv[i]) : null; c.value = { formula: nf, result: rv === null ? undefined : rv }; } }
           else c.value = excelVal(cell.v);
           c.font = { bold: true }; if (cols[i] && cols[i].fmt) c.numFmt = cols[i].fmt;
           c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF2CC' } }; } }); }
@@ -240,7 +287,7 @@
     const ph = s.addRow(['Region', 'Rows', 'Complete', 'Pending', '% complete']); ph.eachCell(c => { c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0B2A4A' } }; });
     const by = {}; for (const r of rows) { by[r.region] = by[r.region] || [0, 0]; by[r.region][0]++; if (done(cols, rowFull(cols, r))) by[r.region][1]++; }
     for (const [k, [n, dn]] of Object.entries(by).sort()) { const x = s.addRow([k, n, dn, n - dn, n ? dn / n : 0]); x.getCell(5).numFmt = '0%'; }
-    if (lost) { s.addRow([]); s.addRow([`${lost} cell(s) had formulas pointing to other sheets of the original file – shown as values.`]).font = { italic: true, color: { argb: 'FF888888' } }; }
+    if (lost) { s.addRow([]); s.addRow([`${lost} cell(s) had formulas pointing to other sheets, or to rows that are not in this download – shown as values.`]).font = { italic: true, color: { argb: 'FF888888' } }; }
     s.getColumn(1).width = 24;
     return wb;
   }
@@ -250,5 +297,5 @@
     for (let i = 0; i < Math.min(rows.length, 15); i++) if ((rows[i] || []).filter(filled).length >= 2) return i;
     return 0;
   }
-  return { colN, colL, shift, shiftT, template, compile, evalT, rowFull, totals, toXlsx, guessHeader, filled, done };
+  return { colN, colL, shift, shiftT, remap, template, compile, evalT, rowFull, totals, toXlsx, guessHeader, filled, done };
 });

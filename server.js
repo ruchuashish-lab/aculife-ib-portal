@@ -911,7 +911,6 @@ app.post('/api/worksheets', auth, wrap(async (req, res) => {
   const cols = [...head.map((n, i) => ({ n, e: (b.editable || []).map(Number).includes(i) })), ...extra.map(n => ({ n, e: true, added: true }))];
   // formulas, number formats and widths from the uploaded sheet
   head.forEach((_, i) => {
-    if (!cols[i].e) for (let k = hr + 1; k < sh.rows.length; k++) { if (sh.fx[k] && sh.fx[k][i]) { cols[i].f = true; break; } }
     for (let k = hr + 1; k < Math.min(sh.rows.length, hr + 6); k++) { const f = sh.fmt && sh.fmt[k] && sh.fmt[k][i]; if (f) { cols[i].fmt = f; break; } }
     if (sh.widths && sh.widths[i]) cols[i].w = sh.widths[i];
   });
@@ -936,6 +935,8 @@ app.post('/api/worksheets', auth, wrap(async (req, res) => {
     out.push({ s: seq++, r: region, c: cv || '', d: [...vals, ...extra.map(() => '')], f: Object.keys(fxr).length ? fxr : null, o: k + 1 });
   }
   if (!out.length) return bad(res, 'No data rows found under the header row');
+  // a column is "calculated" only when its data rows hold formulas (not just the TOTAL line)
+  head.forEach((_, i) => { if (!cols[i].e && out.some(o => o.f && o.f[i] !== undefined)) cols[i].f = true; });
   if (out.length > 20000) return bad(res, 'Too many rows (max 20,000 per working sheet)');
   const meta = { cols, top, bottom, countryCol: ci, regionCol: ri, file: P.file, sheet: sh.name, instructions: str(b.instructions, 3000), due: isDate(b.due) ? b.due : '', unmapped: [...unm].slice(0, 50) };
   const w = await q('INSERT INTO worksheets(title,meta,created_by) VALUES($1,$2,$3) RETURNING id', [str(b.title, 160) || P.file || 'Working sheet', JSON.stringify(meta), req.user.login_id]);
@@ -978,7 +979,9 @@ app.get('/api/worksheets/:id', auth, wrap(async (req, res) => {
   const w = await wsLoad(req, res); if (!w) return;
   const rows = await wsRows(req.user, w.id);
   if (!isAdmin(req.user) && !rows.length) return bad(res, 'Working sheet not found', 404);
-  res.json({ ...wsOut(w), rows: rows.map(r => ({ id: String(r.id), region: r.region, country: r.country, d: parse(r.data), fx: r.fx ? parse(r.fx) : undefined, or: r.orow || undefined, by: r.updated_by, at: r.updated_at })) });
+  const o = wsOut(w); // sheets uploaded earlier: a column counts as calculated only if its rows hold formulas
+  if (Array.isArray(o.cols) && rows.some(r => r.fx)) o.cols = o.cols.map((c, i) => (c.f === true && !rows.some(r => r.fx && parse(r.fx)[i] !== undefined) ? { ...c, f: undefined } : c));
+  res.json({ ...o, rows: rows.map(r => ({ id: String(r.id), region: r.region, country: r.country, d: parse(r.data), fx: r.fx ? parse(r.fx) : undefined, or: r.orow || undefined, by: r.updated_by, at: r.updated_at })) });
 }));
 app.put('/api/worksheets/:id/rows', auth, wrap(async (req, res) => {
   const w = await wsLoad(req, res); if (!w) return;
