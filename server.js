@@ -56,6 +56,8 @@ async function migrate() {
     id SERIAL PRIMARY KEY, login_id TEXT UNIQUE NOT NULL, name TEXT, role TEXT NOT NULL,
     region TEXT, password_hash TEXT NOT NULL, active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+  // a region login can cover several regions: the full list is kept in users.regions (JSON); users.region is the first one
+  await q('ALTER TABLE users ADD COLUMN IF NOT EXISTS regions TEXT');
   await q(`CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires_at TIMESTAMPTZ NOT NULL)`);
   await q(`CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value JSONB NOT NULL)`);
   await q(`CREATE TABLE IF NOT EXISTS notes(
@@ -238,7 +240,12 @@ async function auth(req, res, next) {
 const hash = t => crypto.createHash('sha256').update(t).digest('hex');
 const isAdmin = u => u.role === 'admin' || u.role === 'super';
 const isSuper = u => u.role === 'super';
-async function regionsFor(u) { return isAdmin(u) || u.role === 'stericon' ? (await getSettings()).regions : [u.region]; }
+const userRegions = u => { let r = []; try { r = JSON.parse(u.regions || '[]'); } catch (e) {} if (!Array.isArray(r) || !r.length) r = u.region ? [u.region] : []; return r.map(String); };
+async function regionsFor(u) {
+  const all = (await getSettings()).regions;
+  if (isAdmin(u) || u.role === 'stericon') return all;
+  return userRegions(u).filter(r => all.includes(r));
+}
 // Record visibility for Approval Notes and Task Sheet:
 // a Stericon login sees only what it created; region users never see Stericon logins' records; admins see all.
 async function recordGate(u) {
@@ -1266,7 +1273,9 @@ app.post('/api/prt/upload', auth, express.raw({ type: () => true, limit: '80mb' 
 /* Login IDs (super-admin only)                                        */
 /* ------------------------------------------------------------------ */
 const superOnly = (req, res, next) => (isSuper(req.user) ? next() : bad(res, 'Only the super-admin can manage login IDs', 403));
-const userOut = u => ({ id: u.id, loginId: u.login_id, name: u.name, role: u.role, region: u.region, active: u.active, createdAt: u.created_at });
+const userOut = u => ({ id: u.id, loginId: u.login_id, name: u.name, role: u.role, region: u.region, regions: u.role === 'region' ? userRegions(u) : [], active: u.active, createdAt: u.created_at });
+// regions chosen for a region login: one or more of the regions set up in the portal
+const pickRegions = (b, regs) => [...new Set((Array.isArray(b.regions) ? b.regions : [b.region]).map(x => str(x, 80)).filter(x => regs.includes(x)))];
 const idFor = r => 'IB-' + r.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 app.get('/api/users', auth, superOnly, wrap(async (req, res) => {
@@ -1279,22 +1288,23 @@ app.post('/api/users', auth, superOnly, wrap(async (req, res) => {
   if (!/^[A-Z0-9._-]{3,40}$/.test(login)) return bad(res, 'Login ID: 3–40 letters, numbers, - _ .');
   const role = ['admin', 'region', 'stericon'].includes(b.role) ? b.role : 'region';
   const regs = (await getSettings()).regions;
-  const region = role === 'region' ? str(b.region, 80) : '';
-  if (role === 'region' && !regs.includes(region)) return bad(res, 'Choose a region');
+  const list = role === 'region' ? pickRegions(b, regs) : [];
+  if (role === 'region' && !list.length) return bad(res, 'Choose at least one region');
+  const region = list[0] || '';
   let pw = String(b.password || '');
   if (pw && pw.length < 8) return bad(res, 'Password must be at least 8 characters');
   if (!pw) pw = newPassword();
   const ex = await q('SELECT id FROM users WHERE login_id=$1', [login]);
   if (ex.rows.length) return bad(res, 'That Login ID already exists');
-  await q('INSERT INTO users(login_id,name,role,region,password_hash) VALUES($1,$2,$3,$4,$5)', [login, str(b.name, 100), role, region, bcrypt.hashSync(pw, 11)]);
-  res.json({ loginId: login, password: pw, region });
+  await q('INSERT INTO users(login_id,name,role,region,regions,password_hash) VALUES($1,$2,$3,$4,$5,$6)', [login, str(b.name, 100), role, region, list.length ? JSON.stringify(list) : null, bcrypt.hashSync(pw, 11)]);
+  res.json({ loginId: login, password: pw, region: list.join(', ') });
 }));
 app.post('/api/users/generate', auth, superOnly, wrap(async (req, res) => {
   const regs = (await getSettings()).regions;
-  const all = (await q('SELECT login_id,role,region FROM users')).rows;
+  const all = (await q('SELECT login_id,role,region,regions FROM users')).rows;
   const out = [];
   for (const r of regs) {
-    if (all.some(u => u.role === 'region' && u.region === r)) continue;
+    if (all.some(u => u.role === 'region' && userRegions(u).includes(r))) continue;
     let id = idFor(r), k = 2;
     while (all.some(u => u.login_id === id)) id = idFor(r) + k++;
     const pw = newPassword();
@@ -1311,6 +1321,12 @@ app.put('/api/users/:id', auth, superOnly, wrap(async (req, res) => {
   if (u.role === 'super') return bad(res, 'The super-admin cannot be changed here');
   const b = req.body || {};
   const active = typeof b.active === 'boolean' ? b.active : u.active;
+  if (Array.isArray(b.regions)) { // change the regions of a region login
+    if (u.role !== 'region') return bad(res, 'Only region logins have regions');
+    const list = pickRegions(b, (await getSettings()).regions);
+    if (!list.length) return bad(res, 'Choose at least one region');
+    await q('UPDATE users SET region=$1, regions=$2 WHERE id=$3', [list[0], JSON.stringify(list), id]);
+  }
   await q('UPDATE users SET active=$1 WHERE id=$2', [active, id]);
   if (!active) await q('DELETE FROM sessions WHERE user_id=$1', [id]);
   res.json({ ok: true });
