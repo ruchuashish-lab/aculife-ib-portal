@@ -11,14 +11,14 @@
   else root.PAE = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
-  const MAX_LINES = 20;
+  const MAX_LINES = 50;
   const FIRST = 10;                 // first product row in the template
   const PARAM = FIRST + MAX_LINES;  // row with exchange rate, freight and the total
   const TERMS = PARAM + 2;          // first terms row
   const SIGN = TERMS + 9;           // signature row
   const KINDS = {
     trade: { name: 'Price Approval – Trade', short: 'Trade', prefix: 'PA/TR', ic: '🛒', ready: true, desc: 'Price request for a distributor or tender, with ex-factory, freight, gross margin and EXIM benchmarks.' },
-    change: { name: 'Price Approval – Price Changes', short: 'Price Changes', prefix: 'PA/PC', ic: '🔁', ready: false, desc: 'Change of an existing approved price – old vs new price and reason. Format to be configured.' },
+    change: { name: 'Price Approval – Price Change', short: 'Price Change', prefix: 'PA/PC', ic: '🔁', ready: true, desc: 'Change of an existing price: previous price and new proposed price side by side, with ex-factory, gross margin, business plan and EXIM benchmarks.' },
     tender: { name: 'Price Approval – Tender', short: 'Tender', prefix: 'PA/TN', ic: '📜', ready: false, desc: 'Price for a tender (one time / rate contract) with tender terms. Format to be configured.' }
   };
   const DEAL = ['Trade', 'Tender'];
@@ -34,20 +34,28 @@
   const LINE_FIELDS = ['generic', 'dmf', 'carton', 'volume', 'mfg', 'pts', 'price', 'upc', 'units', 'cop',
     'hiQty', 'hiMmyy', 'hiCo', 'hiPrice', 'loQty', 'loMmyy', 'loCo', 'loPrice'];
   const LINE_NUM = ['pts', 'price', 'upc', 'units', 'cop', 'hiQty', 'hiPrice', 'loQty', 'loPrice'];
+  // Price Change: previous price block and new proposed price block for each product
+  const CHANGE_FIELDS = ['generic', 'dmf', 'carton', 'volume', 'mfg', 'pts', 'upc', 'pPrice', 'pCop', 'pUnits', 'nPrice', 'nCop', 'nUnits',
+    'hiQty', 'hiMmyy', 'hiCo', 'hiPrice', 'loQty', 'loMmyy', 'loCo', 'loPrice'];
+  const CHANGE_NUM = ['pts', 'upc', 'pPrice', 'pCop', 'pUnits', 'nPrice', 'nCop', 'nUnits', 'hiQty', 'hiPrice', 'loQty', 'loPrice'];
+  const kindOf = d => (d && (d.kind === 'change' || (!d.kind && (d.lines || []).some(l => l && 'pPrice' in l))) ? 'change' : 'trade');
+  const fieldsOf = kind => (kind === 'change' ? CHANGE_FIELDS : LINE_FIELDS);
+  const numOf = kind => (kind === 'change' ? CHANGE_NUM : LINE_NUM);
   const LINE_LABEL = { generic: 'Generic name', dmf: 'DMF / Non DMF', carton: 'Monocarton', volume: 'Volume', mfg: 'Mfg unit', pts: 'PTS',
     price: 'Requested price', upc: 'Units / container', units: 'Business plan units', cop: 'COP (INR)',
     hiQty: 'EXIM highest – Qty', hiMmyy: 'EXIM highest – MM/YY', hiCo: 'EXIM highest – Co.', hiPrice: 'EXIM highest – Price',
-    loQty: 'EXIM lowest – Qty', loMmyy: 'EXIM lowest – MM/YY', loCo: 'EXIM lowest – Co.', loPrice: 'EXIM lowest – Price' };
+    loQty: 'EXIM lowest – Qty', loMmyy: 'EXIM lowest – MM/YY', loCo: 'EXIM lowest – Co.', loPrice: 'EXIM lowest – Price',
+    pPrice: 'Previous price', pCop: 'Previous COP (INR)', pUnits: 'Previous business plan units', nPrice: 'New proposed price', nCop: 'New COP (INR)', nUnits: 'New business plan units' };
   // header and terms fields in filling order (all required)
   const HEAD = ['date', 'country', 'distributor', 'dealType', 'incoterm', 'fx', 'freight'];
   const TERM_FIELDS = ['priceTo', 'purchase', 'through', 'shelfLife', 'payment', 'delivery', 'penalty', 'commission'];
-  const SIGN_FIELDS = ['bdm', 'checker', 'approver1', 'approver2'];
+  const SIGN_FIELDS = ['bdm', 'bdm2', 'checker', 'approver1', 'approver2'];
   const LABEL = { date: 'Date', country: 'Country', distributor: 'Name of distributor', dealType: 'Tender / Trade', incoterm: 'Incoterm',
     fx: 'Exchange rate (INR per US$)', freight: 'Freight per container (US$)', priceTo: 'Price to be given to', purchase: 'Type of purchase',
     through: 'Supplies through', shelfLife: 'Any shelf life requirement', payment: 'Payment terms', delivery: 'Delivery', penalty: 'Penalty',
-    commission: 'Commission', bdm: 'BDM name', checker: 'Checked by', approver1: 'Approver', approver2: 'Final approver (CEO)' };
+    commission: 'Commission', bdm: 'Name 1 (BDM)', bdm2: 'Name 2', checker: 'Checked by', approver1: 'Approver', approver2: 'Final approver (CEO)' };
   const TEXT = ['no', 'date', 'country', 'distributor', 'dealType', 'incoterm', ...TERM_FIELDS, ...SIGN_FIELDS, 'remarks'];
-  const DEFAULTS = { dealType: '', incoterm: '', priceTo: '', purchase: '', through: '', shelfLife: '', payment: '', delivery: '', penalty: '', commission: '',
+  const DEFAULTS = { bdm: '', bdm2: '', dealType: '', incoterm: '', priceTo: '', purchase: '', through: '', shelfLife: '', payment: '', delivery: '', penalty: '', commission: '',
     checker: 'Mr Lalit Prajapti', approver1: 'Mr Neeraj Juneja', approver2: 'Mr GuhaPrasad Sir', fx: 95, freight: 3000 };
   const SUGGEST = { payment: ['LC 60days', 'LC at sight', 'Advance', 'CAD', 'DA 60 days', 'DA 90 days'], delivery: ['Within 3 Months', 'Within 45 days', 'Within 2 Months'],
     penalty: ['None'], commission: ['None'], shelfLife: ['> 80% Shelf Life', '> 75% Shelf Life', '> 60% Shelf Life'] };
@@ -56,20 +64,25 @@
   const has = v => v !== null && v !== undefined && String(v).trim() !== '';
   const r9 = x => (x === null ? null : Math.round(x * 1e9) / 1e9);
   const priceOf = l => (has(l.price) ? l.price : l.cif); // older drafts called it "cif"
-  function calcLine(l, fx, freight) {
-    const price = n(priceOf(l)), upc = n(l.upc), units = n(l.units), cop = n(l.cop), F = n(fx), H = n(freight);
+  // one price block: freight/unit, ex-factory US$ and INR, price in INR, gross margin and business plan $
+  function calcSide(priceV, copV, unitsV, upcV, fx, freight) {
+    const price = n(priceV), upc = n(upcV), units = n(unitsV), cop = n(copV), F = n(fx), H = n(freight);
     const freightU = upc ? (H || 0) / upc : null;
     const exUsd = price === null ? null : price - (freightU || 0);
     const exInr = exUsd === null ? null : (F || 0) * exUsd;
+    const inr = price === null ? null : (F || 0) * price;
     const biz = price === null || units === null ? null : units * price;
     const gm = cop === null || !exInr ? null : 1 - cop / exInr;
-    return { freightU: r9(freightU), exUsd: r9(exUsd), exInr: r9(exInr), biz: r9(biz), gm: r9(gm) };
+    return { freightU: r9(freightU), exUsd: r9(exUsd), exInr: r9(exInr), inr: r9(inr), biz: r9(biz), gm: r9(gm) };
   }
-  const lineUsed = l => l && LINE_FIELDS.some(k => has(l[k]) && !(k === 'volume' || k === 'mfg'));
+  const calcLine = (l, fx, freight) => calcSide(priceOf(l), l.cop, l.units, l.upc, fx, freight);
+  const calcChange = (l, fx, freight) => ({ p: calcSide(l.pPrice, l.pCop, l.pUnits, l.upc, fx, freight), n: calcSide(l.nPrice, l.nCop, l.nUnits, l.upc, fx, freight) });
+  const lineUsed = l => !!l && typeof l === 'object' && Object.keys(l).some(k => k !== 'volume' && k !== 'mfg' && has(l[k]));
   function totals(d) {
-    const ls = (d.lines || []).filter(lineUsed); let biz = 0, units = 0;
-    ls.forEach(l => { const c = calcLine(l, d.fx, d.freight); biz += c.biz || 0; units += n(l.units) || 0; });
-    return { lines: ls.length, biz: r9(biz), units };
+    const ls = (d.lines || []).filter(lineUsed); let biz = 0, units = 0, prevBiz = 0;
+    if (kindOf(d) === 'change') ls.forEach(l => { const c = calcChange(l, d.fx, d.freight); biz += c.n.biz || 0; prevBiz += c.p.biz || 0; units += n(l.nUnits) || 0; });
+    else ls.forEach(l => { const c = calcLine(l, d.fx, d.freight); biz += c.biz || 0; units += n(l.units) || 0; });
+    return { lines: ls.length, biz: r9(biz), prevBiz: r9(prevBiz), units };
   }
   // first missing required item, in filling order – '' when everything is complete
   function missing(d) {
@@ -78,12 +91,14 @@
     if (n(d.freight) === null || n(d.freight) < 0) return LABEL.freight;
     const ls = (d.lines || []).filter(lineUsed);
     if (!ls.length) return 'at least one product';
-    for (let i = 0; i < ls.length; i++) for (const k of LINE_FIELDS) {
+    const F = fieldsOf(kindOf(d)), NUM = numOf(kindOf(d));
+    for (let i = 0; i < ls.length; i++) for (const k of F) {
       if (!has(ls[i][k])) return `Product ${i + 1}: ${LINE_LABEL[k]}`;
-      if (LINE_NUM.includes(k) && n(ls[i][k]) === null) return `Product ${i + 1}: ${LINE_LABEL[k]} (number)`;
+      if (NUM.includes(k) && n(ls[i][k]) === null) return `Product ${i + 1}: ${LINE_LABEL[k]} (number)`;
     }
     for (const k of TERM_FIELDS) if (!has(d[k])) return LABEL[k];
     if (!has(d.bdm)) return LABEL.bdm;
+    if (!has(d.bdm2)) return LABEL.bdm2;
     return '';
   }
   const ddmmyyyy = d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || ''); return m ? `${m[3]}-${m[2]}-${m[1]}` : d || ''; };
@@ -97,6 +112,7 @@
 
   /* Fill the Excel template (the user's own format) with one trade price approval. */
   async function toXlsx(ExcelJS, templateBuf, d, meta) {
+    if (kindOf(d) === 'change') return toXlsxChange(ExcelJS, templateBuf, d, meta);
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(templateBuf);
     const ws = wb.worksheets[0];
@@ -124,8 +140,9 @@
     set('E' + (TERMS + 2), boxRich(THROUGH, d.through));
     set('E' + (TERMS + 3), d.shelfLife); set('E' + (TERMS + 4), d.payment); set('E' + (TERMS + 5), d.delivery);
     set('E' + (TERMS + 6), d.penalty); set('E' + (TERMS + 7), d.commission);
-    set('C' + SIGN, d.bdm); set('E' + SIGN, d.checker); set('K' + SIGN, d.approver1); set('S' + SIGN, d.approver2);
-    ws.pageSetup = { ...(ws.pageSetup || {}), printArea: `A$1:W$${SIGN + 6}`, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 1,
+    set('A' + SIGN, d.bdm); set('E' + SIGN, d.bdm2); set('I' + SIGN, d.checker); set('N' + SIGN, d.approver1); set('S' + SIGN, d.approver2);
+    // up to 20 products fit one page; more products run onto further pages with the column headings repeated
+    ws.pageSetup = { ...(ws.pageSetup || {}), printArea: `A$1:W$${SIGN + 6}`, printTitlesRow: '7:9', orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: lines.length > 20 ? 0 : 1,
       horizontalCentered: true, margins: { left: 0.3, right: 0.3, top: 0.4, bottom: 0.5, header: 0.2, footer: 0.2 } };
     if (meta) {
       const tag = [meta.no, meta.status, meta.approved].filter(Boolean).join('  ·  ');
@@ -136,6 +153,50 @@
     wb.calcProperties = { ...(wb.calcProperties || {}), fullCalcOnLoad: true };
     return wb.xlsx.writeBuffer();
   }
-  return { MAX_LINES, KINDS, DEAL, INCOTERM, DMF, CARTON, PRICE_TO, PURCHASE, THROUGH, LISTS, LINE_LISTS, LINE_FIELDS, LINE_NUM, LINE_LABEL,
+  /* Price Change print: the same sheet with a Previous Price block (H..P) and a New Proposed Price block (Q..Y). */
+  async function toXlsxChange(ExcelJS, templateBuf, d, meta) {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(templateBuf);
+    const ws = wb.worksheets[0];
+    const set = (a, v) => { ws.getCell(a).value = v === undefined || v === '' ? null : v; };
+    const fval = (a, result) => { const c = ws.getCell(a); const f = c.formula || (c.value && c.value.formula); if (f) c.value = { formula: f, result: result === null || result === undefined ? '' : result }; else c.value = result; };
+    const num = v => (n(v) === null ? (has(v) ? String(v) : null) : n(v));
+    set('C2', ddmmyyyy(d.date)); set('C3', d.country); set('C4', d.distributor);
+    set('C5', String(d.dealType || '').toUpperCase()); set('C6', d.incoterm);
+    if (d.incoterm) { set('K8', `Price (${d.incoterm} US$)`); set('T8', `Price (${d.incoterm} US$)`); }
+    set(`H${PARAM}`, n(d.fx)); set(`J${PARAM}`, n(d.freight));
+    const lines = (d.lines || []).filter(lineUsed).slice(0, MAX_LINES);
+    const FORM = ['H', 'I', 'J', 'L', 'N', 'P', 'Q', 'R', 'S', 'U', 'W', 'Y'];
+    for (let i = 0; i < MAX_LINES; i++) {
+      const r = FIRST + i, l = lines[i];
+      if (!l) { ws.getRow(r).hidden = i > 0 || lines.length > 0; for (const c of FORM) fval(c + r, ''); if (!lines.length && i === 0) set('A' + r, null); continue; }
+      const c = calcChange(l, d.fx, d.freight);
+      set('A' + r, i + 1); set('B' + r, l.generic); set('C' + r, l.dmf); set('D' + r, l.carton); set('E' + r, l.volume); set('F' + r, l.mfg);
+      set('G' + r, num(l.pts)); set('AH' + r, n(l.upc));
+      set('K' + r, n(l.pPrice)); set('M' + r, n(l.pCop)); set('O' + r, n(l.pUnits));
+      set('T' + r, n(l.nPrice)); set('V' + r, n(l.nCop)); set('X' + r, n(l.nUnits));
+      set('Z' + r, num(l.hiQty)); set('AA' + r, l.hiMmyy); set('AB' + r, l.hiCo); set('AC' + r, num(l.hiPrice));
+      set('AD' + r, num(l.loQty)); set('AE' + r, l.loMmyy); set('AF' + r, l.loCo); set('AG' + r, num(l.loPrice));
+      fval('J' + r, c.p.freightU); fval('I' + r, c.p.exUsd); fval('H' + r, c.p.exInr); fval('L' + r, c.p.inr); fval('N' + r, c.p.gm); fval('P' + r, c.p.biz);
+      fval('S' + r, c.n.freightU); fval('R' + r, c.n.exUsd); fval('Q' + r, c.n.exInr); fval('U' + r, c.n.inr); fval('W' + r, c.n.gm); fval('Y' + r, c.n.biz);
+    }
+    const t = totals(d); fval(`P${PARAM}`, t.prevBiz); fval(`Y${PARAM}`, t.biz);
+    set('E' + TERMS, boxRich(PRICE_TO, d.priceTo));
+    set('E' + (TERMS + 1), boxRich(PURCHASE, d.purchase));
+    set('E' + (TERMS + 2), boxRich(THROUGH, d.through));
+    set('E' + (TERMS + 3), d.shelfLife); set('E' + (TERMS + 4), d.payment); set('E' + (TERMS + 5), d.delivery);
+    set('E' + (TERMS + 6), d.penalty); set('E' + (TERMS + 7), d.commission);
+    set('A' + SIGN, d.bdm); set('E' + SIGN, d.bdm2); set('K' + SIGN, d.checker); set('Q' + SIGN, d.approver1); set('Z' + SIGN, d.approver2);
+    ws.pageSetup = { ...(ws.pageSetup || {}), printArea: `A$1:AG$${SIGN + 6}`, printTitlesRow: '7:9', orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: lines.length > 20 ? 0 : 1,
+      horizontalCentered: true, margins: { left: 0.3, right: 0.3, top: 0.4, bottom: 0.5, header: 0.2, footer: 0.2 } };
+    if (meta) {
+      const tag = [meta.no, meta.status, meta.approved].filter(Boolean).join('  ·  ');
+      ws.headerFooter = { ...(ws.headerFooter || {}), oddFooter: '&L&8Aculife-IB Portal  ·  ' + tag.replace(/&/g, '&&') + '&R&8Printed &D' };
+    }
+    if (ws.properties) { delete ws.properties.outlineProperties; delete ws.properties.outlineLevelCol; delete ws.properties.outlineLevelRow; }
+    wb.calcProperties = { ...(wb.calcProperties || {}), fullCalcOnLoad: true };
+    return wb.xlsx.writeBuffer();
+  }
+  return { MAX_LINES, CHANGE_FIELDS, CHANGE_NUM, kindOf, fieldsOf, numOf, calcSide, calcChange, KINDS, DEAL, INCOTERM, DMF, CARTON, PRICE_TO, PURCHASE, THROUGH, LISTS, LINE_LISTS, LINE_FIELDS, LINE_NUM, LINE_LABEL,
     HEAD, TERM_FIELDS, SIGN_FIELDS, LABEL, TEXT, DEFAULTS, SUGGEST, n, has, priceOf, calcLine, lineUsed, totals, missing, toXlsx, ddmmyyyy };
 });

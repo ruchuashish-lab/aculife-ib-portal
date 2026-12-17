@@ -473,8 +473,9 @@ async function nextPaNo(kind) {
   for (const row of r.rows) { const no = String(parse(row.data).no || ''); const m = /(\d+)$/.exec(no); if (m && no.startsWith(pre)) max = Math.max(max, +m[1]); }
   return pre + String(max + 1).padStart(3, '0');
 }
-function cleanPa(body) {
-  const o = {};
+function cleanPa(body, kind) {
+  const o = { kind: kind === 'change' ? 'change' : 'trade' };
+  const FIELDS = PAE.fieldsOf(o.kind), NUM = PAE.numOf(o.kind);
   for (const k of PAE.TEXT) o[k] = str(body[k], k === 'remarks' ? 2000 : 300);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(o.date)) o.date = '';
   for (const [k, list] of Object.entries(PAE.LISTS)) if (!list.includes(o[k])) o[k] = '';
@@ -482,7 +483,7 @@ function cleanPa(body) {
   o.fx = nn(body.fx); o.freight = nn(body.freight);
   o.lines = (Array.isArray(body.lines) ? body.lines : []).slice(0, PAE.MAX_LINES).map(l => {
     const x = {}; l = l || {};
-    for (const k of PAE.LINE_FIELDS) x[k] = PAE.LINE_NUM.includes(k) ? nn(l[k]) : str(l[k], k === 'generic' ? 250 : 80);
+    for (const k of FIELDS) x[k] = NUM.includes(k) ? nn(l[k]) : str(l[k], k === 'generic' ? 250 : 80);
     for (const [k, list] of Object.entries(PAE.LINE_LISTS)) if (!list.includes(x[k])) x[k] = '';
     if (x.generic && PA_GEN.has(x.generic.toLowerCase())) { const g = PA_GEN.get(x.generic.toLowerCase()); x.generic = g[0]; if (g[1]) x.mfg = g[1]; if (g[2]) x.volume = g[2]; }
     return x;
@@ -519,7 +520,7 @@ app.get('/api/pa', auth, wrap(async (req, res) => {
 app.post('/api/pa', auth, wrap(async (req, res) => {
   const kind = str(req.body.kind, 10);
   if (!PAE.KINDS[kind] || !PAE.KINDS[kind].ready) return bad(res, 'This price approval type is not available yet');
-  const o = cleanPa(req.body || {}); const submit = !!req.body.submit;
+  const o = cleanPa(req.body || {}, kind); const submit = !!req.body.submit;
   const region = (await getSettings()).countries[o.country];
   if (!region) return bad(res, 'Select a valid country');
   if (!(await regionsFor(req.user)).includes(region)) return bad(res, 'You cannot raise price approvals for that country', 403);
@@ -536,7 +537,7 @@ app.put('/api/pa/:id', auth, wrap(async (req, res) => {
   const n = await loadPa(req, res); if (!n) return;
   if (!['Draft', 'Returned'].includes(n.status)) return bad(res, 'Only drafts or returned requests can be edited');
   if (n.created_by !== req.user.login_id && !isAdmin(req.user)) return bad(res, 'Only the person who raised this request can edit it', 403);
-  const o = cleanPa(req.body || {}); const submit = !!req.body.submit;
+  const o = cleanPa(req.body || {}, n.kind); const submit = !!req.body.submit;
   const region = (await getSettings()).countries[o.country];
   if (!region || !(await regionsFor(req.user)).includes(region)) return bad(res, 'Select a valid country in your region');
   const err = paCheck(o, submit); if (err) return bad(res, err);

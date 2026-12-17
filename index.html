@@ -1389,6 +1389,7 @@ let PAV={kind:null,list:null,mode:'list',f:{status:'',q:''},edit:null};
 const PA_FLOW={Draft:'Draft',Submitted:'Pending approval',Approved:'Approved – awaiting CEO sign-off',Final:'Finally approved (CEO)',Rejected:'Rejected',Returned:'Returned for changes'};
 const paN=v=>{const x=PAE.n(v);return x===null?'':x;};
 const paFmt=(x,d)=>x===null||x===undefined||x===''?'':Number(x).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
+const paFr=x=>x===null||x===undefined||x===''?'':Number(x).toLocaleString('en-US',{maximumFractionDigits:6}); // freight: any number of decimals
 const paPct=x=>x===null||x===undefined||x===''?'':(x*100).toFixed(2)+'%';
 async function paLoad(force){if(PAV.list&&!force)return;PAV.list=await api('GET','/api/pa');}
 function priceView(v){
@@ -1417,7 +1418,7 @@ function paList(v){
   <span class="sp"></span>${canNew?`<button class="btn p" id="paNew">+ New price approval</button>`:''}</div>
  <div class="tbl"><table><thead><tr><th>No.</th><th>Date</th><th>Country</th><th>Region</th><th>Distributor</th><th>Products</th><th style="text-align:right">Business plan US$</th><th>Raised by</th><th>Status</th></tr></thead><tbody>
  ${list.map(x=>{const t=PAE.totals(x);return `<tr class="click" data-id="${esc(x.id)}"><td><b>${esc(x.no)}</b></td><td>${fmtD(x.date)}</td><td>${esc(x.country)}</td><td>${esc(x.region)}</td><td>${esc(x.distributor)}</td>
-  <td class="small">${esc((x.lines||[]).map(l=>l.generic||l.brand).filter(Boolean).slice(0,3).join(', '))}${(x.lines||[]).length>3?` +${x.lines.length-3}`:''}</td><td style="text-align:right">${t.biz?money(t.biz):''}</td><td class="small">${esc(x.bdm||x.createdBy)}</td><td><span class="st ${esc(x.status)}">${esc(PA_FLOW[x.status]||x.status)}</span></td></tr>`;}).join('')}
+  <td class="small">${esc((x.lines||[]).map(l=>l.generic||l.brand).filter(Boolean).slice(0,3).join(', '))}${(x.lines||[]).length>3?` +${x.lines.length-3}`:''}</td><td style="text-align:right">${t.biz?'$'+paFmt(t.biz,2):''}</td><td class="small">${esc(x.bdm||x.createdBy)}</td><td><span class="st ${esc(x.status)}">${esc(PA_FLOW[x.status]||x.status)}</span></td></tr>`;}).join('')}
  ${!list.length?`<tr><td colspan="9" class="muted" style="text-align:center;padding:24px">No price approvals yet.${canNew?' Click “+ New price approval” to raise one.':''}</td></tr>`:''}
  </tbody></table></div>`;
  $('#paBack').onclick=()=>{PAV.kind=null;priceView(v);};
@@ -1426,7 +1427,7 @@ function paList(v){
  const nb=$('#paNew');if(nb)nb.onclick=()=>{PAV.mode='form';PAV.edit=null;priceView(v);};
  v.querySelectorAll('tr[data-id]').forEach(r=>r.onclick=()=>paOpen(v,r.dataset.id));
 }
-function paBlankLine(){const l={};PAE.LINE_FIELDS.forEach(k=>l[k]='');return l;}
+function paBlankLine(){const l={};PAE.fieldsOf(PAV.kind).forEach(k=>l[k]='');return l;}
 // Searchable drop-down for generic names (opens on click, filters as you type – works in every browser)
 function genPicker(input,list,onPick){
  let pop=null,items=[],hi=-1;
@@ -1456,9 +1457,9 @@ function genPicker(input,list,onPick){
 async function paGen(){if(!PAV.gen){PAV.gen=await api('GET','/api/pa/generics');PAV.genMap=new Map(PAV.gen.map(g=>[g[0].toLowerCase(),g]));}return PAV.gen;}
 function paForm(v){
  if(!PAV.gen){v.innerHTML='<div class="card muted">Loading the product list…</div>';paGen().then(()=>paForm(v)).catch(e=>{v.innerHTML=`<div class="card">${esc(e.message)}</div>`;});return;}
- const src=PAV.edit?JSON.parse(JSON.stringify(PAV.edit)):{...PAE.DEFAULTS,date:today(),bdm:me().label,lines:[]};
+ const src=PAV.edit?JSON.parse(JSON.stringify(PAV.edit)):{...PAE.DEFAULTS,date:today(),bdm:'',bdm2:'',lines:[]};
  const key=PAV.edit?PAV.edit.id:'new';
- const d=PAV.draft&&PAV.draft._for===key?PAV.draft:(PAV.draft={...PAE.DEFAULTS,...src,_for:key,lines:(src.lines||[]).length?src.lines.map(l=>({...paBlankLine(),...l,price:PAE.priceOf(l)??''})):[paBlankLine()]});
+ const d=PAV.draft&&PAV.draft._for===key?PAV.draft:(PAV.draft={...PAE.DEFAULTS,...src,_for:key,kind:PAV.kind,lines:(src.lines||[]).length?src.lines.map(l=>PAV.kind==='change'?{...paBlankLine(),...l}:({...paBlankLine(),...l,price:PAE.priceOf(l)??''})):[paBlankLine()]});
  const K=PAE.KINDS[PAV.kind];
  const SEL=(k,l,opts,attrs)=>`<label class="f">${l}<select data-pf="${k}" data-rq ${attrs||''}><option value="">Select…</option>${opts.map(o=>`<option ${d[k]===o?'selected':''}>${esc(o)}</option>`).join('')}</select></label>`;
  const TXT=(k,l,cls,list)=>`<label class="f ${cls||''}">${l}<input data-pf="${k}" data-rq value="${esc(d[k]??'')}" ${list?`list="pal-${k}"`:''} autocomplete="off">${list?`<datalist id="pal-${k}">${(PAE.SUGGEST[k]||[]).map(o=>`<option value="${esc(o)}">`).join('')}</datalist>`:''}</label>`;
@@ -1480,7 +1481,17 @@ function paForm(v){
   <label class="f">Freight per container (US$)<input data-pf="freight" data-rq inputmode="decimal" value="${esc(d.freight??'')}"></label>
  </div></div>
  <div class="card"><div class="row"><h2 style="margin:0;flex:1">Products</h2><span class="muted small">Volume and Mfg unit fill in from the generic name. Grey cells are calculated. Up to ${PAE.MAX_LINES} products.</span></div>
- <div class="tbl" style="margin-top:8px"><table><thead>
+${d.kind==='change'?` <div class="tbl" style="margin-top:8px"><table><thead>
+  <tr><th rowspan="2">#</th><th rowspan="2">Generic name</th><th rowspan="2">DMF / Non DMF</th><th rowspan="2">Monocarton</th><th rowspan="2">Volume</th><th rowspan="2">Mfg unit</th><th rowspan="2">PTS</th><th rowspan="2">Units / container</th>
+   <th colspan="9" style="text-align:center;background:#eceff3">Previous Price</th><th colspan="9" style="text-align:center;background:#e2efda">New Proposed Price</th><th colspan="4" style="text-align:center">EXIM – Highest</th><th colspan="4" style="text-align:center">EXIM – Lowest</th><th rowspan="2"></th></tr>
+  <tr>${['p','n'].map(sd=>`<th style="background:#fff3b0">Price <span class="paInc">${esc(d.incoterm||'')}</span> US$</th><th>COP (INR)</th><th>Business plan units</th><th>Ex-fact. INR</th><th>Ex-fact. US$</th><th>Freight</th><th>Price in INR</th><th style="background:#fff3b0">GM %</th><th>Business plan US$</th>`).join('')}<th>Qty</th><th>MM/YY</th><th>Co.</th><th>Price</th><th>Qty</th><th>MM/YY</th><th>Co.</th><th>Price</th></tr></thead><tbody>
+  ${d.lines.map((l,i)=>`<tr><td class="small muted">${i+1}</td>${LG(i)}${LS(i,'dmf',PAE.DMF,95)}${LS(i,'carton',PAE.CARTON,160)}${LA(i,'volume',75)}${LA(i,'mfg',95)}${LI(i,'pts',65,1)}${LI(i,'upc',85,1)}
+   ${LI(i,'pPrice',80,1)}${LI(i,'pCop',75,1)}${LI(i,'pUnits',90,1)}${CL(i,'p.exInr')}${CL(i,'p.exUsd')}${CL(i,'p.freightU')}${CL(i,'p.inr')}${CL(i,'p.gm')}${CL(i,'p.biz')}
+   ${LI(i,'nPrice',80,1)}${LI(i,'nCop',75,1)}${LI(i,'nUnits',90,1)}${CL(i,'n.exInr')}${CL(i,'n.exUsd')}${CL(i,'n.freightU')}${CL(i,'n.inr')}${CL(i,'n.gm')}${CL(i,'n.biz')}
+   ${LI(i,'hiQty',80,1)}${LI(i,'hiMmyy',65)}${LI(i,'hiCo',100)}${LI(i,'hiPrice',65,1)}${LI(i,'loQty',80,1)}${LI(i,'loMmyy',65)}${LI(i,'loCo',100)}${LI(i,'loPrice',65,1)}
+   <td><button class="btn sm d" data-prm="${i}" title="Remove this product">✕</button></td></tr>`).join('')}
+  </tbody><tfoot><tr><td colspan="16" style="text-align:right;font-weight:700">Total business plan US$ – previous</td><td id="paTotP" style="text-align:right;font-weight:700"></td><td colspan="8" style="text-align:right;font-weight:700">new</td><td id="paTot" style="text-align:right;font-weight:700"></td><td colspan="9"></td></tr></tfoot></table></div>
+`:` <div class="tbl" style="margin-top:8px"><table><thead>
   <tr><th rowspan="2">#</th><th rowspan="2">Generic name</th><th rowspan="2">DMF / Non DMF</th><th rowspan="2">Monocarton</th><th rowspan="2">Volume</th><th rowspan="2">Mfg unit</th><th rowspan="2">PTS</th><th rowspan="2" style="background:#fff3b0">Requested price <span id="paInc">${esc(d.incoterm||'')}</span> US$</th><th rowspan="2">Units / container</th><th rowspan="2">Business plan units</th><th rowspan="2">COP (INR)</th>
    <th colspan="3" style="text-align:center">Ex Factory</th><th rowspan="2">Business plan US$</th><th rowspan="2" style="background:#fff3b0">Gross margin %</th><th colspan="4" style="text-align:center">EXIM – Highest</th><th colspan="4" style="text-align:center">EXIM – Lowest</th><th rowspan="2"></th></tr>
   <tr><th>INR</th><th>US$</th><th>Freight</th><th>Qty</th><th>MM/YY</th><th>Co.</th><th>Price</th><th>Qty</th><th>MM/YY</th><th>Co.</th><th>Price</th></tr></thead><tbody>
@@ -1489,33 +1500,40 @@ function paForm(v){
    ${LI(i,'hiQty',80,1)}${LI(i,'hiMmyy',65)}${LI(i,'hiCo',100)}${LI(i,'hiPrice',65,1)}${LI(i,'loQty',80,1)}${LI(i,'loMmyy',65)}${LI(i,'loCo',100)}${LI(i,'loPrice',65,1)}
    <td><button class="btn sm d" data-prm="${i}" title="Remove this product">✕</button></td></tr>`).join('')}
   </tbody><tfoot><tr><td colspan="14" style="text-align:right;font-weight:700">Total business plan US$</td><td id="paTot" style="text-align:right;font-weight:700"></td><td colspan="10"></td></tr></tfoot></table></div>
+`}
   ${d.lines.length<PAE.MAX_LINES?`<button class="btn sm" id="padd" style="margin-top:8px">+ Add product</button>`:''}</div>
  <div class="card"><h2>Terms</h2><div class="fg">
   ${SEL('priceTo','Price to be given to',PAE.PRICE_TO)}${SEL('purchase','Type of purchase',PAE.PURCHASE)}${SEL('through','Supplies through',PAE.THROUGH)}
   ${TXT('shelfLife','Any shelf life requirement','',1)}${TXT('payment','Payment terms','',1)}${TXT('delivery','Delivery','',1)}${TXT('penalty','Penalty','',1)}${TXT('commission','Commission','',1)}
  </div></div>
  <div class="card"><h2>Names printed in the signature boxes</h2><div class="fg">
-  ${TXT('bdm','BDM name')}<label class="f">Checked by<input data-pf="checker" value="${esc(d.checker||'')}"></label><label class="f">Approver<input data-pf="approver1" value="${esc(d.approver1||'')}"></label><label class="f">Final approver (CEO)<input data-pf="approver2" value="${esc(d.approver2||'')}"></label>
+  ${TXT('bdm','Name 1 (BDM) – typed by you')}${TXT('bdm2','Name 2 – typed by you')}<label class="f">Checked by<input data-pf="checker" value="${esc(d.checker||'')}"></label><label class="f">Approver<input data-pf="approver1" value="${esc(d.approver1||'')}"></label><label class="f">Final approver<input data-pf="approver2" value="${esc(d.approver2||'')}"></label>
   <label class="f w4">Remarks for the approver (not printed)<textarea data-pf="remarks" style="min-height:50px">${esc(d.remarks||'')}</textarea></label></div></div>`;
  const valOf=el=>el.dataset.pl!==undefined?d.lines[+el.dataset.pl][el.dataset.pk]:d[el.dataset.pf];
  const okVal=el=>{const x=valOf(el);if(!PAE.has(x))return false;const k=el.dataset.pk||el.dataset.pf;
   if(el.dataset.pk==='generic')return PAV.genMap.has(String(x).trim().toLowerCase());
-  if(PAE.LINE_NUM.includes(el.dataset.pk)||k==='fx'||k==='freight')return PAE.n(x)!==null;return true;};
+  if(PAE.numOf(d.kind).includes(el.dataset.pk)||k==='fx'||k==='freight')return PAE.n(x)!==null;return true;};
  // every field in filling order: the first empty one is highlighted and the ones after it stay locked
  const gate=()=>{const els=[...v.querySelectorAll('[data-rq]')];let first=-1;
   els.forEach((el,i)=>{const ok=okVal(el);if(first<0&&!ok)first=i;
    const auto=el.hasAttribute('data-auto');const locked=first>=0&&i>first;
    el.classList.toggle('pa-lock',locked);el.disabled=locked&&!auto;el.readOnly=auto&&ok&&!!PAV.genMap.get(String(d.lines[+el.dataset.pl].generic||'').toLowerCase())?.[el.dataset.pk==='mfg'?1:2];
    el.classList.toggle('pa-next',i===first);});
-  const linesDone=d.lines.every(l=>PAE.LINE_FIELDS.every(k=>PAE.has(l[k])));
+  const linesDone=d.lines.every(l=>PAE.fieldsOf(d.kind).every(k=>PAE.has(l[k])));
   const add=$('#padd');if(add){add.disabled=!linesDone;add.title=linesDone?'':'Complete the products above first';}
   const m=PAE.missing(d);$('#paNeed').textContent=m?'Next: '+m:'✓ All details filled';return first;};
- const calc=()=>{d.lines.forEach((l,i)=>{const c=PAE.calcLine(l,d.fx,d.freight);
+ const calc=()=>{
+  if(d.kind==='change'){d.lines.forEach((l,i)=>{const c=PAE.calcChange(l,d.fx,d.freight);
+    for(const sd of ['p','n']){const x=c[sd];const put=(k,t)=>{const el=v.querySelector(`[data-pc="${i}:${sd}.${k}"]`);if(el)el.textContent=t;};
+     put('freightU',paFr(x.freightU));put('exUsd',paFmt(x.exUsd,2));put('exInr',paFmt(x.exInr,2));put('inr',paFmt(x.inr,2));put('biz',paFmt(x.biz,2));
+     const g=v.querySelector(`[data-pc="${i}:${sd}.gm"]`);if(g){g.textContent=paPct(x.gm);g.style.color=x.gm!==null&&x.gm<0?'#c0392b':'';}}});
+   const t=PAE.totals(d);$('#paTot').textContent=t.biz?'$'+paFmt(t.biz,2):'';$('#paTotP').textContent=t.prevBiz?'$'+paFmt(t.prevBiz,2):'';return;}
+  d.lines.forEach((l,i)=>{const c=PAE.calcLine(l,d.fx,d.freight);
    const put=(k,t)=>{const el=v.querySelector(`[data-pc="${i}:${k}"]`);if(el)el.textContent=t;};
-   put('freightU',paFmt(c.freightU,3));put('exUsd',paFmt(c.exUsd,3));put('exInr',paFmt(c.exInr,2));put('biz',paFmt(c.biz,0));
+   put('freightU',paFr(c.freightU));put('exUsd',paFmt(c.exUsd,2));put('exInr',paFmt(c.exInr,2));put('biz',paFmt(c.biz,2));
    const g=v.querySelector(`[data-pc="${i}:gm"]`);if(g){g.textContent=paPct(c.gm);g.style.color=c.gm!==null&&c.gm<0?'#c0392b':'';}});
-  const t=PAE.totals(d);$('#paTot').textContent=t.biz?money(t.biz):'';};
- v.querySelectorAll('[data-pf]').forEach(el=>{el.oninput=el.onchange=()=>{d[el.dataset.pf]=el.value;if(el.dataset.pf==='incoterm')$('#paInc').textContent=el.value;calc();gate();};});
+  const t=PAE.totals(d);$('#paTot').textContent=t.biz?'$'+paFmt(t.biz,2):'';};
+ v.querySelectorAll('[data-pf]').forEach(el=>{el.oninput=el.onchange=()=>{d[el.dataset.pf]=el.value;if(el.dataset.pf==='incoterm')v.querySelectorAll('#paInc,.paInc').forEach(x=>x.textContent=el.value);calc();gate();};});
  v.querySelectorAll('[data-pl]').forEach(el=>{const i=+el.dataset.pl,k=el.dataset.pk;
   el.oninput=()=>{d.lines[i][k]=el.value;el.classList.remove('pa-bad');calc();gate();};
   el.onchange=()=>{d.lines[i][k]=el.value;
@@ -1567,8 +1585,8 @@ function paSheetHtml(d,meta){
  <tr><td rowspan="3" class="h">Sr. No</td><td rowspan="3" class="h" style="width:20%">Generic Name</td><td rowspan="3" class="h">DMF/Non DMF</td><td rowspan="3" class="h">With Monocarton or Without Moncarton</td><td rowspan="3" class="h">Volume</td><td rowspan="3" class="h">Mfg Units</td><td rowspan="3" class="h">PTS</td><td colspan="3" rowspan="2" class="h">Ex Factory</td><td rowspan="3" class="h y">Requested Price (${esc(d.incoterm||'')} US$)</td><td rowspan="3" class="h">Business plan in units</td><td rowspan="3" class="h">Business plan in $</td><td rowspan="3" class="h">COP(INR)</td><td rowspan="3" class="h y">GROSS MARGIN-%</td><td colspan="8" class="h">EXIM Data</td></tr>
  <tr><td class="h">QTY</td><td class="h">MM/YY</td><td class="h">Co.</td><td class="h">Price</td><td class="h">QTY</td><td class="h">MM/YY</td><td class="h">Co.</td><td class="h">Price</td></tr>
  <tr><td class="h">INR</td><td class="h">US$</td><td class="h">Freight</td><td colspan="4" class="h">Highest</td><td colspan="4" class="h">Lowest</td></tr>
- ${ls.map((l,i)=>{const c=PAE.calcLine(l,d.fx,d.freight);return `<tr><td class="c b">${i+1}</td><td>${esc(l.generic||l.brand||'')}</td><td class="c">${esc(l.dmf||'')}</td><td class="c">${esc(l.carton||'')}</td><td class="c">${esc(l.volume)}</td><td class="c">${esc(l.mfg||'')}</td><td class="c">${f(l.pts,2)}</td><td class="c">${paFmt(c.exInr,2)}</td><td class="c">${paFmt(c.exUsd,3)}</td><td class="c">${paFmt(c.freightU,3)}</td><td class="c b">${f(PAE.priceOf(l),3)}</td><td class="c">${f(l.units,0)}</td><td class="c">${paFmt(c.biz,0)}</td><td class="c">${f(l.cop,2)}</td><td class="c b">${paPct(c.gm)}</td><td class="c">${f(l.hiQty,0)}</td><td class="c">${esc(l.hiMmyy||'')}</td><td class="c">${esc(l.hiCo||'')}</td><td class="c">${esc(l.hiPrice)}</td><td class="c">${f(l.loQty,0)}</td><td class="c">${esc(l.loMmyy||'')}</td><td class="c">${esc(l.loCo||'')}</td><td class="c">${esc(l.loPrice)}</td></tr>`;}).join('')}
- <tr><td colspan="7" class="r"><i>Rate →</i></td><td class="c b">${esc(d.fx)}</td><td></td><td class="c b">${esc(d.freight)}</td><td></td><td class="r b">Total →</td><td class="c b">${paFmt(t.biz,0)}</td><td colspan="10"></td></tr>
+ ${ls.map((l,i)=>{const c=PAE.calcLine(l,d.fx,d.freight);return `<tr><td class="c b">${i+1}</td><td>${esc(l.generic||l.brand||'')}</td><td class="c">${esc(l.dmf||'')}</td><td class="c">${esc(l.carton||'')}</td><td class="c">${esc(l.volume)}</td><td class="c">${esc(l.mfg||'')}</td><td class="c">${f(l.pts,2)}</td><td class="c">${paFmt(c.exInr,2)}</td><td class="c">${paFmt(c.exUsd,2)}</td><td class="c">${paFr(c.freightU)}</td><td class="c b">${f(PAE.priceOf(l),2)}</td><td class="c">${f(l.units,0)}</td><td class="c">${paFmt(c.biz,2)}</td><td class="c">${f(l.cop,2)}</td><td class="c b">${paPct(c.gm)}</td><td class="c">${f(l.hiQty,0)}</td><td class="c">${esc(l.hiMmyy||'')}</td><td class="c">${esc(l.hiCo||'')}</td><td class="c">${esc(l.hiPrice)}</td><td class="c">${f(l.loQty,0)}</td><td class="c">${esc(l.loMmyy||'')}</td><td class="c">${esc(l.loCo||'')}</td><td class="c">${esc(l.loPrice)}</td></tr>`;}).join('')}
+ <tr><td colspan="7" class="r"><i>Rate →</i></td><td class="c b">${esc(d.fx)}</td><td></td><td class="c b">${esc(d.freight)}</td><td></td><td class="r b">Total →</td><td class="c b">${paFmt(t.biz,2)}</td><td colspan="10"></td></tr>
  <tr><td colspan="23" style="height:8px"></td></tr>
  ${term('Price to be given to:',box(PAE.PRICE_TO,d.priceTo))}${term('Type of Purchase:',box(PAE.PURCHASE,d.purchase))}${term('Supplies through:',box(PAE.THROUGH,d.through))}
  ${term('Any Shelf Life Requirement:',esc(d.shelfLife))}${term('Payment Terms:',esc(d.payment))}${term('Delivery:',esc(d.delivery))}${term('Penalty:',esc(d.penalty))}${term('Commission:',esc(d.commission))}
@@ -1581,13 +1599,14 @@ async function paPdf(x){
  try{
   toast('Preparing print copy…');
   await loadScript('/vendor/jspdf.js');await loadScript('/vendor/jspdf-autotable.js');
-  const {jsPDF}=window.jspdf;const doc=new jsPDF({unit:'pt',format:'a4',orientation:'landscape'});
+  const {jsPDF}=window.jspdf;const doc=new jsPDF({unit:'pt',format:PAE.kindOf(x)==='change'?'a3':'a4',orientation:'landscape'});
   const W=doc.internal.pageSize.getWidth(),M=24;const ls=(x.lines||[]).filter(PAE.lineUsed);const t=PAE.totals(x);
-  const fs=ls.length>12?6:ls.length>6?6.8:7.5;
+  const fs=PAE.kindOf(x)==='change'?(ls.length>12?6.5:7.5):ls.length>12?6:ls.length>6?6.8:7.5;
   const base={theme:'grid',margin:{left:M,right:M},styles:{font:'helvetica',fontSize:fs,cellPadding:2.2,lineColor:[60,60,60],lineWidth:.5,textColor:[0,0,0],valign:'middle'},headStyles:{fillColor:[204,255,255],textColor:[0,0,0],fontStyle:'bold',halign:'center',valign:'middle',lineColor:[60,60,60],lineWidth:.5}};
   const after=()=>doc.lastAutoTable.finalY;
   // title + request details
-  doc.autoTable({...base,startY:M,body:[[{content:'Price Approval - Trade',colSpan:2,styles:{halign:'center',fontStyle:'bold',fontSize:13}}],
+  const CH=PAE.kindOf(x)==='change';
+  doc.autoTable({...base,startY:M,body:[[{content:CH?'Price Approval - Price Change':'Price Approval - Trade',colSpan:2,styles:{halign:'center',fontStyle:'bold',fontSize:13}}],
    ...[['Date',PAE.ddmmyyyy(x.date)],['Country',x.country],['Name of Distributor',x.distributor],['Tender/TRADE',String(x.dealType||'').toUpperCase()],['Incoterm',x.incoterm]]
     .map(([a,b])=>[{content:a,styles:{fontStyle:'bold',halign:'center'}},{content:String(b||''),styles:{fontStyle:'bold'}}])],
    columnStyles:{0:{cellWidth:120}}});
@@ -1597,19 +1616,41 @@ async function paPdf(x){
     {content:`Requested Price (${x.incoterm||''} US$)`,rowSpan:3,styles:Y},{content:'Business plan in units',rowSpan:3},{content:'Business plan in $',rowSpan:3},{content:'COP (INR)',rowSpan:3},{content:'GROSS MARGIN %',rowSpan:3,styles:Y},{content:'EXIM Data',colSpan:8}],
    ['QTY','MM/YY','Co.','Price','QTY','MM/YY','Co.','Price'],
    ['INR','US$','Freight',{content:'Highest',colSpan:4},{content:'Lowest',colSpan:4}]];
-  const body=ls.map((l,i)=>{const c=PAE.calcLine(l,x.fx,x.freight);return [i+1,l.generic||l.brand||'',l.dmf||'',l.carton||'',l.volume||'',l.mfg||'',f(l.pts,2),paFmt(c.exInr,2),paFmt(c.exUsd,3),paFmt(c.freightU,3),
-   {content:f(PAE.priceOf(l),3),styles:{fontStyle:'bold'}},f(l.units,0),paFmt(c.biz,0),f(l.cop,2),{content:paPct(c.gm),styles:{fontStyle:'bold'}},f(l.hiQty,0),l.hiMmyy||'',l.hiCo||'',String(l.hiPrice??''),f(l.loQty,0),l.loMmyy||'',l.loCo||'',String(l.loPrice??'')];});
-  body.push([{content:'Rate →',colSpan:7,styles:{halign:'right',fontStyle:'italic'}},{content:String(x.fx??''),styles:{fontStyle:'bold'}},'',{content:String(x.freight??''),styles:{fontStyle:'bold'}},'',{content:'Total →',styles:{halign:'right',fontStyle:'bold'}},{content:paFmt(t.biz,0),styles:{fontStyle:'bold'}},{content:'',colSpan:10}]);
-  doc.autoTable({...base,startY:after()+6,head,body,bodyStyles:{halign:'center'},columnStyles:{1:{halign:'left',cellWidth:150}}});
+  const body=ls.map((l,i)=>{const c=PAE.calcLine(l,x.fx,x.freight);return [i+1,l.generic||l.brand||'',l.dmf||'',l.carton||'',l.volume||'',l.mfg||'',f(l.pts,2),paFmt(c.exInr,2),paFmt(c.exUsd,2),paFr(c.freightU),
+   {content:f(PAE.priceOf(l),2),styles:{fontStyle:'bold'}},f(l.units,0),paFmt(c.biz,2),f(l.cop,2),{content:paPct(c.gm),styles:{fontStyle:'bold'}},f(l.hiQty,0),l.hiMmyy||'',l.hiCo||'',f(l.hiPrice,2),f(l.loQty,0),l.loMmyy||'',l.loCo||'',f(l.loPrice,2)];});
+  body.push([{content:'Exchange rate (INR per US$) / Freight per container (US$):',colSpan:7,styles:{halign:'right',fontStyle:'bold'}},{content:String(x.fx??''),styles:{fontStyle:'bold'}},'',{content:String(x.freight??''),styles:{fontStyle:'bold'}},{content:'Total business plan $:',colSpan:2,styles:{halign:'right',fontStyle:'bold'}},{content:paFmt(t.biz,2),styles:{fontStyle:'bold'}},{content:'',colSpan:10}]);
+  if(CH){ // Price Change: previous and new proposed price blocks
+   const G={fillColor:[236,239,243]},NW={fillColor:[226,239,218]},inc=x.incoterm||'';
+   const blk=st=>[{content:'Ex Factory',colSpan:3,styles:st},{content:`Price (${inc} US$)`,rowSpan:2,styles:Y},{content:'Price in INR',rowSpan:2,styles:st},{content:'COP (INR)',rowSpan:2,styles:st},{content:'GM %',rowSpan:2,styles:Y},{content:'Business plan in units',rowSpan:2,styles:st},{content:'Business plan in $',rowSpan:2,styles:st}];
+   head.length=0;
+   head.push([{content:'Sr. No',rowSpan:3},{content:'Generic Name',rowSpan:3},{content:'DMF/Non DMF',rowSpan:3},{content:'With / Without Monocarton',rowSpan:3},{content:'Volume',rowSpan:3},{content:'Mfg Units',rowSpan:3},{content:'PTS',rowSpan:3},
+     {content:'Previous Price',colSpan:9,styles:G},{content:'New Proposed Price',colSpan:9,styles:NW},{content:'EXIM Data',colSpan:8}],
+    [...blk(G),...blk(NW),'QTY','MM/YY','Co.','Price','QTY','MM/YY','Co.','Price'],
+    ['INR','US$','Freight','INR','US$','Freight',{content:'Highest',colSpan:4},{content:'Lowest',colSpan:4}]);
+   body.length=0;
+   ls.forEach((l,i)=>{const c=PAE.calcChange(l,x.fx,x.freight);const side=(z,pr,cop,u)=>[paFmt(z.exInr,2),paFmt(z.exUsd,2),paFr(z.freightU),{content:f(pr,2),styles:{fontStyle:'bold'}},paFmt(z.inr,2),f(cop,2),{content:paPct(z.gm),styles:{fontStyle:'bold'}},f(u,0),paFmt(z.biz,2)];
+    body.push([i+1,l.generic||'',l.dmf||'',l.carton||'',l.volume||'',l.mfg||'',f(l.pts,2),...side(c.p,l.pPrice,l.pCop,l.pUnits),...side(c.n,l.nPrice,l.nCop,l.nUnits),f(l.hiQty,0),l.hiMmyy||'',l.hiCo||'',f(l.hiPrice,2),f(l.loQty,0),l.loMmyy||'',l.loCo||'',f(l.loPrice,2)]);});
+   const B=v=>({content:v,styles:{fontStyle:'bold'}});
+   body.push([{content:'Exchange rate (INR per US$) / Freight per container (US$):',colSpan:7,styles:{halign:'right',fontStyle:'bold'}},B(String(x.fx??'')),'',B(String(x.freight??'')),{content:'Total business plan $ (previous):',colSpan:5,styles:{halign:'right',fontStyle:'bold'}},B(paFmt(t.prevBiz,2)),{content:'Total business plan $ (new):',colSpan:8,styles:{halign:'right',fontStyle:'bold'}},B(paFmt(t.biz,2)),{content:'',colSpan:8}]);
+  }
+  doc.autoTable({...base,startY:after()+6,head,body,bodyStyles:{halign:'center'},columnStyles:CH?{0:{cellWidth:20},1:{halign:'left',cellWidth:170},2:{cellWidth:40},3:{cellWidth:55},4:{cellWidth:40},5:{cellWidth:44},6:{cellWidth:34}}:{1:{halign:'left',cellWidth:150}}});
   // terms
-  const box=(opts,sel)=>opts.map(o=>`${o===sel?'[X]':'[  ]'} ${o}`).join('      ');
-  doc.autoTable({...base,startY:after()+6,styles:{...base.styles,fontStyle:'bold'},columnStyles:{0:{cellWidth:200}},body:[
+  // tick boxes: an empty square for each option, a tick (✓) in the chosen one – drawn, so they print the same everywhere
+  const TICK={};const box=(opts,sel)=>{const k='§'+Object.keys(TICK).length;TICK[k]={opts,sel};return k;};
+  const drawTicks=dd=>{if(dd.section!=='body'||dd.column.index!==1)return;const raw=dd.cell.raw;const T=TICK[raw];if(!T)return;
+   const bx=Math.max(6,fs+1.5);let px=dd.cell.x+dd.cell.padding('left');const cy=dd.cell.y+dd.cell.height/2;
+   doc.setFont('helvetica','bold');doc.setFontSize(fs+.5);doc.setDrawColor(40);doc.setLineWidth(.6);
+   for(const o of T.opts){doc.rect(px,cy-bx/2,bx,bx);
+    if(o===T.sel){doc.setLineWidth(1.2);doc.lines([[bx*.28,bx*.3],[bx*.55,-bx*.72]],px+bx*.16,cy-bx*.02);doc.setLineWidth(.6);}
+    doc.text(o,px+bx+3,cy+fs*.35);px+=bx+3+doc.getTextWidth(o)+18;}};
+  doc.autoTable({...base,startY:after()+6,styles:{...base.styles,fontStyle:'bold'},columnStyles:{0:{cellWidth:200}},
+   didParseCell:dd=>{if(dd.section==='body'&&TICK[dd.cell.raw])dd.cell.text=[''];},didDrawCell:drawTicks,body:[
    ['Price to be given to:',box(PAE.PRICE_TO,x.priceTo)],['Type of Purchase:',box(PAE.PURCHASE,x.purchase)],['Supplies through:',box(PAE.THROUGH,x.through)],
    ['Any Shelf Life Requirement:',x.shelfLife||''],['Payment Terms:',x.payment||''],['Delivery:',x.delivery||''],['Penalty:',x.penalty||''],['Commission:',x.commission||'']]});
   // signature boxes
   const sw=W-2*M;doc.autoTable({...base,startY:after()+6,styles:{...base.styles,minCellHeight:52,valign:'bottom',halign:'center'},
-   columnStyles:{0:{cellWidth:sw*.12},1:{cellWidth:sw*.14},2:{cellWidth:sw*.2},3:{cellWidth:sw*.3},4:{cellWidth:sw*.24}},
-   body:[['BDM Name',x.bdm||'',x.checker||'',x.approver1||'',x.approver2||'']]});
+   columnStyles:{0:{cellWidth:sw*.2},1:{cellWidth:sw*.2},2:{cellWidth:sw*.2},3:{cellWidth:sw*.2},4:{cellWidth:sw*.2}},
+   body:[[x.bdm||'',x.bdm2||'',x.checker||'',x.approver1||'',x.approver2||'']]});
   // footer on every page
   const n=doc.internal.getNumberOfPages();for(let i=1;i<=n;i++){doc.setPage(i);doc.setFontSize(6.5);doc.setTextColor(90);
    doc.text(`Aculife-IB Portal · ${x.no||''} · ${PA_FLOW[x.status]||x.status}`,M,doc.internal.pageSize.getHeight()-10);
@@ -1630,21 +1671,27 @@ function paOpen(v,id){
  const {el,close}=modal(`
  <div class="row" style="margin-bottom:14px"><span class="st ${esc(x.status)}">${esc(PA_FLOW[x.status]||x.status)}</span><span class="chip">${esc(x.region)}</span><b>${esc(x.no)}</b><span class="sp"></span>
   <button class="btn sm n" id="ppr">🖨 Print / Download PDF</button><button class="btn sm" id="pax" title="Excel copy of the same sheet (opens in Excel)">⬇ Excel copy</button>${editable?`<button class="btn sm" id="ped">Edit</button>`:''}${deletable?`<button class="btn sm d" id="pdl">Delete</button>`:''}<button class="btn sm" id="pcx">Close</button></div>
- <div class="doc"><div class="t">Price Approval – Trade</div>
+ <div class="doc"><div class="t">${esc(PAE.KINDS[PAE.kindOf(x)].name)}</div>
   <table class="hd"><tr><td class="k">Date</td><td>${fmtD(x.date)}</td><td class="k">Country</td><td>${esc(x.country)}</td></tr>
   <tr><td class="k">Distributor</td><td>${esc(x.distributor)}</td><td class="k">Tender/Trade</td><td>${esc(String(x.dealType||'Trade').toUpperCase())}</td></tr>
   <tr><td class="k">Incoterm</td><td>${esc(x.incoterm||'')}</td><td class="k">Exchange rate / Freight</td><td>${esc(x.fx)} INR per US$ · US$ ${esc(x.freight)} per container</td></tr>
   </table>
-  <div class="tbl" style="margin-top:10px"><table><thead><tr><th>#</th><th>Generic name</th><th>DMF</th><th>Monocarton</th><th>Vol.</th><th>Mfg</th><th>PTS</th><th>Req. price ${esc(x.incoterm||'')} US$</th><th>Ex-fact. INR</th><th>Ex-fact. US$</th><th>Freight</th><th>Units</th><th>Business US$</th><th>COP INR</th><th>GM %</th><th>EXIM high</th><th>EXIM low</th></tr></thead><tbody>
-  ${ls.map((l,i)=>{const c=PAE.calcLine(l,x.fx,x.freight);const ex=(q,m,co,p)=>[PAE.has(q)?paFmt(q,0):'',m,co,PAE.has(p)?'$'+p:''].filter(Boolean).join(' · ');const R='style="text-align:right"';return `<tr><td>${i+1}</td><td style="min-width:240px">${esc(l.generic||l.brand||'')}</td><td>${esc(l.dmf||'')}</td><td class="small">${esc(l.carton||'')}</td><td>${esc(l.volume)}</td><td>${esc(l.mfg||'')}</td><td ${R}>${esc(l.pts)}</td><td ${R}><b>${paFmt(PAE.priceOf(l),3)}</b></td><td ${R}>${paFmt(c.exInr,2)}</td><td ${R}>${paFmt(c.exUsd,3)}</td><td ${R}>${paFmt(c.freightU,3)}</td><td ${R}>${paFmt(l.units,0)}</td><td ${R}>${paFmt(c.biz,0)}</td><td ${R}>${paFmt(l.cop,2)}</td><td style="text-align:right;${c.gm!==null&&c.gm<0?'color:#c0392b':''}"><b>${paPct(c.gm)}</b></td><td class="small">${esc(ex(l.hiQty,l.hiMmyy,l.hiCo,l.hiPrice))}</td><td class="small">${esc(ex(l.loQty,l.loMmyy,l.loCo,l.loPrice))}</td></tr>`;}).join('')}
-  <tr><td colspan="12" style="text-align:right"><b>Total</b></td><td style="text-align:right"><b>${paFmt(t.biz,0)}</b></td><td colspan="4"></td></tr></tbody></table></div>
+${PAE.kindOf(x)==='change'?`  <div class="tbl" style="margin-top:10px"><table><thead><tr><th rowspan="2">#</th><th rowspan="2">Generic name</th><th rowspan="2">DMF</th><th rowspan="2">Monocarton</th><th rowspan="2">Vol.</th><th rowspan="2">Mfg</th><th rowspan="2">PTS</th>
+   <th colspan="5" style="text-align:center;background:#eceff3">Previous price</th><th colspan="5" style="text-align:center;background:#e2efda">New proposed price</th><th rowspan="2">EXIM high</th><th rowspan="2">EXIM low</th></tr>
+   <tr>${['p','n'].map(()=>`<th>Price ${esc(x.incoterm||'')} US$</th><th>Ex-fact. INR</th><th>COP INR</th><th>GM %</th><th>Business US$</th>`).join('')}</tr></thead><tbody>
+  ${ls.map((l,i)=>{const c=PAE.calcChange(l,x.fx,x.freight);const ex=(q,m,co,p)=>[PAE.has(q)?paFmt(q,0):'',m,co,PAE.has(p)?'$'+paFmt(PAE.n(p),2):''].filter(Boolean).join(' · ');const R='style="text-align:right"';
+   const sd=(z,pr,cop)=>`<td ${R}><b>${paFmt(pr,2)}</b></td><td ${R}>${paFmt(z.exInr,2)}</td><td ${R}>${paFmt(cop,2)}</td><td style="text-align:right;${z.gm!==null&&z.gm<0?'color:#c0392b':''}"><b>${paPct(z.gm)}</b></td><td ${R}>${paFmt(z.biz,2)}</td>`;
+   return `<tr><td>${i+1}</td><td style="min-width:220px">${esc(l.generic||'')}</td><td>${esc(l.dmf||'')}</td><td class="small">${esc(l.carton||'')}</td><td>${esc(l.volume)}</td><td>${esc(l.mfg||'')}</td><td ${R}>${esc(l.pts)}</td>${sd(c.p,l.pPrice,l.pCop)}${sd(c.n,l.nPrice,l.nCop)}<td class="small">${esc(ex(l.hiQty,l.hiMmyy,l.hiCo,l.hiPrice))}</td><td class="small">${esc(ex(l.loQty,l.loMmyy,l.loCo,l.loPrice))}</td></tr>`;}).join('')}
+  <tr><td colspan="11" style="text-align:right"><b>Total</b></td><td style="text-align:right"><b>${paFmt(t.prevBiz,2)}</b></td><td colspan="4"></td><td style="text-align:right"><b>${paFmt(t.biz,2)}</b></td><td colspan="2"></td></tr></tbody></table></div>`:`  <div class="tbl" style="margin-top:10px"><table><thead><tr><th>#</th><th>Generic name</th><th>DMF</th><th>Monocarton</th><th>Vol.</th><th>Mfg</th><th>PTS</th><th>Req. price ${esc(x.incoterm||'')} US$</th><th>Ex-fact. INR</th><th>Ex-fact. US$</th><th>Freight</th><th>Units</th><th>Business US$</th><th>COP INR</th><th>GM %</th><th>EXIM high</th><th>EXIM low</th></tr></thead><tbody>
+  ${ls.map((l,i)=>{const c=PAE.calcLine(l,x.fx,x.freight);const ex=(q,m,co,p)=>[PAE.has(q)?paFmt(q,0):'',m,co,PAE.has(p)?'$'+paFmt(PAE.n(p),2):''].filter(Boolean).join(' · ');const R='style="text-align:right"';return `<tr><td>${i+1}</td><td style="min-width:240px">${esc(l.generic||l.brand||'')}</td><td>${esc(l.dmf||'')}</td><td class="small">${esc(l.carton||'')}</td><td>${esc(l.volume)}</td><td>${esc(l.mfg||'')}</td><td ${R}>${esc(l.pts)}</td><td ${R}><b>${paFmt(PAE.priceOf(l),2)}</b></td><td ${R}>${paFmt(c.exInr,2)}</td><td ${R}>${paFmt(c.exUsd,2)}</td><td ${R}>${paFr(c.freightU)}</td><td ${R}>${paFmt(l.units,0)}</td><td ${R}>${paFmt(c.biz,2)}</td><td ${R}>${paFmt(l.cop,2)}</td><td style="text-align:right;${c.gm!==null&&c.gm<0?'color:#c0392b':''}"><b>${paPct(c.gm)}</b></td><td class="small">${esc(ex(l.hiQty,l.hiMmyy,l.hiCo,l.hiPrice))}</td><td class="small">${esc(ex(l.loQty,l.loMmyy,l.loCo,l.loPrice))}</td></tr>`;}).join('')}
+  <tr><td colspan="12" style="text-align:right"><b>Total</b></td><td style="text-align:right"><b>${paFmt(t.biz,2)}</b></td><td colspan="4"></td></tr></tbody></table></div>`}
   <table class="hd" style="margin-top:10px">
    <tr><td class="k">Price to be given to</td><td>${esc(x.priceTo)}</td><td class="k">Type of purchase</td><td>${esc(x.purchase)}</td></tr>
    <tr><td class="k">Supplies through</td><td>${esc(x.through)}</td><td class="k">Shelf life</td><td>${esc(x.shelfLife)}</td></tr>
    <tr><td class="k">Payment terms</td><td>${esc(x.payment)}</td><td class="k">Delivery</td><td>${esc(x.delivery)}</td></tr>
    <tr><td class="k">Penalty</td><td>${esc(x.penalty)}</td><td class="k">Commission</td><td>${esc(x.commission)}</td></tr>
    ${x.remarks?`<tr><td class="k">Remarks</td><td colspan="3">${esc(x.remarks)}</td></tr>`:''}</table>
-  <div class="sig"><div><b>BDM</b><br>${esc(x.bdm)||'—'}<br><span class="small muted">${esc(x.createdBy||'')}</span></div>
+  <div class="sig"><div><b>BDM</b><br>${esc(x.bdm)||'—'}<br><span class="small muted">${esc(x.createdBy||'')}</span></div>${x.bdm2?`<div><b>${esc(x.bdm2)}</b><br><span class="small muted">Name 2</span></div>`:''}
    ${x.checker?`<div><b>${esc(x.checker)}</b><br><span class="small muted">Checked by</span></div>`:''}
    <div><b>${esc(x.approver1||'Approver')}</b><br>${sigStamp(x,'Approved')}</div>
    <div><b>${esc(x.approver2||'CEO')}</b><br>${x.status==='Final'?`<span class="small" style="color:var(--ok)">✓ Approval on ${fmtD(x.ceoDate)}${x.ceoRef?' · Ref '+esc(x.ceoRef):''}</span>`:'<span class="small muted">Pending</span>'}</div></div>
