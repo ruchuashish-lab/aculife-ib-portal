@@ -19,7 +19,8 @@
   const KINDS = {
     trade: { name: 'Price Approval – Trade', short: 'Trade', prefix: 'PA/TR', ic: '🛒', ready: true, desc: 'Price request for a distributor or tender, with ex-factory, freight, gross margin and EXIM benchmarks.' },
     change: { name: 'Price Approval – Price Change', short: 'Price Change', prefix: 'PA/PC', ic: '🔁', ready: true, desc: 'Change of an existing price: previous price and new proposed price side by side, with ex-factory, gross margin, business plan and EXIM benchmarks.' },
-    tender: { name: 'Price Approval – Tender', short: 'Tender', prefix: 'PA/TN', ic: '📜', ready: true, desc: 'Tender price with QC, custom & clearance, internal freight, warehouse costs, distributor margin, final quote and last won price.' }
+    tender: { name: 'Price Approval – Tender', short: 'Tender', prefix: 'PA/TN', ic: '📜', ready: true, desc: 'Tender price with QC, custom & clearance, internal freight, warehouse costs, distributor margin, final quote and last won price.' },
+    tenderc: { name: 'Price Approval – Tender with Commission', short: 'Tender with Commission', prefix: 'PA/TC', ic: '💼', ready: true, desc: 'The Tender sheet plus commission on the ex-factory price and the gross margin after commission (GM % change).' }
   };
   const DEAL = ['Trade', 'Tender'];
   const INCOTERM = ['CIF', 'FOB', 'Ex-Factory', 'DDP', 'CIP', 'CPT'];
@@ -45,9 +46,11 @@
     'hiQty', 'hiMmyy', 'hiCo', 'hiPrice', 'loQty', 'loMmyy', 'loCo', 'loPrice'];
   const TENDER_NUM = ['pts', 'price', 'upc', 'units', 'cop', 'lastWon', 'hiQty', 'hiPrice', 'loQty', 'loPrice'];
   const PCT = ['qcPct', 'customPct', 'inlandPct', 'whPct', 'marginPct'];   // entered as %, e.g. 2 = 2%
-  const kindOf = d => (d && (d.kind === 'change' || d.kind === 'tender') ? d.kind : d && !d.kind && (d.lines || []).some(l => l && 'pPrice' in l) ? 'change' : 'trade');
-  const fieldsOf = kind => (kind === 'change' ? CHANGE_FIELDS : kind === 'tender' ? TENDER_FIELDS : LINE_FIELDS);
-  const numOf = kind => (kind === 'change' ? CHANGE_NUM : kind === 'tender' ? TENDER_NUM : LINE_NUM);
+  const isTender = kind => kind === 'tender' || kind === 'tenderc';
+  const pctOf = kind => (kind === 'tenderc' ? [...PCT, 'commPct'] : isTender(kind) ? PCT : []);
+  const kindOf = d => (d && (d.kind === 'change' || isTender(d.kind)) ? d.kind : d && !d.kind && (d.lines || []).some(l => l && 'pPrice' in l) ? 'change' : 'trade');
+  const fieldsOf = kind => (kind === 'change' ? CHANGE_FIELDS : isTender(kind) ? TENDER_FIELDS : LINE_FIELDS);
+  const numOf = kind => (kind === 'change' ? CHANGE_NUM : isTender(kind) ? TENDER_NUM : LINE_NUM);
   const LINE_LABEL = { generic: 'Generic name', dmf: 'DMF / Non DMF', carton: 'Monocarton', volume: 'Volume', mfg: 'Mfg unit', pts: 'PTS',
     price: 'Requested price', upc: 'Units / container', units: 'Business plan / Order qty units', cop: 'COP (INR)',
     hiQty: 'EXIM highest – Qty', hiMmyy: 'EXIM highest – MM/YY', hiCo: 'EXIM highest – Co.', hiPrice: 'EXIM highest – Price',
@@ -56,18 +59,18 @@
   // header and terms fields in filling order (all required)
   const HEAD = ['date', 'country', 'distributor', 'dealType', 'incoterm', 'qtyBasis', 'fx', 'freight'];
   const TENDER_HEAD = ['date', 'country', 'distributor', 'tenderNo', 'incoterm', 'qtyBasis', 'fx', 'freight', ...PCT];
-  const headOf = kind => (kind === 'tender' ? TENDER_HEAD : HEAD);
+  const headOf = kind => (kind === 'tenderc' ? [...TENDER_HEAD, 'commPct'] : kind === 'tender' ? TENDER_HEAD : HEAD);
   const TERM_FIELDS = ['priceTo', 'purchase', 'through', 'shelfLife', 'payment', 'delivery', 'commission', 'termRemarks'];
   const TENDER_TERMS = ['priceTo', 'purchase', 'through', 'bankGuarantee', 'shelfLife', 'payment', 'delivery', 'penalty', 'commission', 'termRemarks'];
-  const termsOf = kind => (kind === 'tender' ? TENDER_TERMS : TERM_FIELDS);
+  const termsOf = kind => (isTender(kind) ? TENDER_TERMS : TERM_FIELDS);
   const SIGN_FIELDS = ['bdm', 'bdm2', 'checker', 'approver1', 'approver2'];
   const LABEL = { date: 'Date', country: 'Country', distributor: 'Name of distributor', dealType: 'Tender / Trade', incoterm: 'Incoterm', qtyBasis: 'Business Plan or Order Qty',
     fx: 'Exchange rate (INR per US$)', freight: 'Freight per container (US$)', priceTo: 'Price to be given to', purchase: 'Type of purchase',
     through: 'Supplies through', shelfLife: 'Any shelf life requirement', payment: 'Payment terms', delivery: 'Delivery',
     commission: 'Commission', termRemarks: 'Remarks', bankGuarantee: 'Bank guarantee requirement', penalty: 'Penalty', tenderNo: 'Tender No.',
-    qcPct: 'QC charge %', customPct: 'Custom & clearance %', inlandPct: 'Internal freight %', whPct: 'Warehouse & distribution %', marginPct: 'Distributor margin on FOB %', bdm: 'Name 1 (BDM)', bdm2: 'Name 2', checker: 'Checked by', approver1: 'Approver', approver2: 'Final approver (CEO)' };
+    qcPct: 'QC charge %', customPct: 'Custom & clearance %', inlandPct: 'Internal freight %', whPct: 'Warehouse & distribution %', marginPct: 'Distributor margin on FOB %', commPct: 'Commission %', bdm: 'Name 1 (BDM)', bdm2: 'Name 2', checker: 'Checked by', approver1: 'Approver', approver2: 'Final approver (CEO)' };
   const TEXT = ['no', 'date', 'country', 'distributor', 'dealType', 'tenderNo', 'incoterm', 'qtyBasis', 'bankGuarantee', 'penalty', ...TERM_FIELDS, ...SIGN_FIELDS, 'remarks'];
-  const DEFAULTS = { qcPct: 0.01, customPct: 2, inlandPct: 1, whPct: 1, marginPct: 5, bdm: '', bdm2: '', dealType: '', incoterm: '', qtyBasis: '', priceTo: '', purchase: '', through: '', shelfLife: '', payment: '', delivery: '', commission: '', termRemarks: '', tenderNo: '', bankGuarantee: '', penalty: '',
+  const DEFAULTS = { commPct: 2, qcPct: 0.01, customPct: 2, inlandPct: 1, whPct: 1, marginPct: 5, bdm: '', bdm2: '', dealType: '', incoterm: '', qtyBasis: '', priceTo: '', purchase: '', through: '', shelfLife: '', payment: '', delivery: '', commission: '', termRemarks: '', tenderNo: '', bankGuarantee: '', penalty: '',
     checker: 'Mr Lalit Prajapti', approver1: 'Mr Neeraj Juneja', approver2: 'Mr GuhaPrasad Sir', fx: 95, freight: 3000 };
   const SUGGEST = { payment: ['LC 60days', 'LC at sight', 'Advance', 'CAD', 'DA 60 days', 'DA 90 days'], delivery: ['Within 3 Months', 'Within 45 days', 'Within 2 Months'],
     commission: ['None'], penalty: ['None'], bankGuarantee: ['None'], shelfLife: ['> 80% Shelf Life', '> 75% Shelf Life', '> 60% Shelf Life'] };
@@ -97,7 +100,11 @@
     const price = n(priceOf(l));
     const landed = price === null ? null : r9(price + (qc || 0) + (custom || 0) + (inland || 0) + (wh || 0));
     const quote = landed === null ? null : r9(landed + (margin || 0));
-    return { ...c, qc, custom, inland, wh, landed, margin, quote };
+    // Tender with Commission: commission on ex-factory US$, and GM after it = 1 – (COP in US$ + commission) / ex-factory US$
+    const commission = kindOf(d) === 'tenderc' ? f('commPct') : null;
+    const cop = n(l.cop), F = n(d.fx);
+    const gmAfter = kindOf(d) !== 'tenderc' || cop === null || !F || !b ? null : r9(1 - (cop / F + (commission || 0)) / b);
+    return { ...c, qc, custom, inland, wh, landed, margin, quote, commission, gmAfter };
   }
   const calcChange = (l, fx, freight) => ({ p: calcSide(l.pPrice, l.pCop, l.pUnits, l.upc, fx, freight), n: calcSide(l.nPrice, l.nCop, l.nUnits, l.upc, fx, freight) });
   const lineUsed = l => !!l && typeof l === 'object' && Object.keys(l).some(k => k !== 'volume' && k !== 'mfg' && has(l[k]));
@@ -111,7 +118,7 @@
   function missing(d) {
     const K = kindOf(d);
     for (const k of headOf(K)) if (!has(d[k])) return LABEL[k];
-    for (const k of (K === 'tender' ? PCT : [])) if (n(d[k]) === null || n(d[k]) < 0) return LABEL[k] + ' (number)';
+    for (const k of pctOf(K)) if (n(d[k]) === null || n(d[k]) < 0) return LABEL[k] + ' (number)';
     if (n(d.fx) === null || n(d.fx) <= 0) return LABEL.fx;
     if (n(d.freight) === null || n(d.freight) < 0) return LABEL.freight;
     const ls = (d.lines || []).filter(lineUsed);
@@ -138,7 +145,7 @@
   /* Fill the Excel template (the user's own format) with one trade price approval. */
   async function toXlsx(ExcelJS, templateBuf, d, meta) {
     if (kindOf(d) === 'change') return toXlsxChange(ExcelJS, templateBuf, d, meta);
-    if (kindOf(d) === 'tender') return toXlsxTender(ExcelJS, templateBuf, d, meta);
+    if (isTender(kindOf(d))) return toXlsxTender(ExcelJS, templateBuf, d, meta);
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(templateBuf);
     const ws = wb.worksheets[0];
@@ -189,26 +196,30 @@
     await wb.xlsx.load(templateBuf);
     const ws = wb.worksheets[0];
     const TT = PARAM + 2, SG = TT + TENDER_TERMS.length + 1;
+    const CM = kindOf(d) === 'tenderc', X2 = CM ? 2 : 0;
+    const cl = i => { let s_ = '', x = i; while (x > 0) { const m = (x - 1) % 26; s_ = String.fromCharCode(65 + m) + s_; x = Math.floor((x - 1) / 26); } return s_; };
+    const E = j => cl(24 + X2 + j);   // EXIM columns (X.. or Z..)
     const set = (a, v) => { ws.getCell(a).value = v === undefined || v === '' ? null : v; };
     const fval = (a, result) => { const c = ws.getCell(a); const f = c.formula || (c.value && c.value.formula); if (f) c.value = { formula: f, result: result === null || result === undefined ? '' : result }; else c.value = result; };
     const num = v => (n(v) === null ? (has(v) ? String(v) : null) : n(v));
     set('C2', ddmmyyyy(d.date)); set('C3', d.country); set('C4', d.distributor); set('C5', d.tenderNo); set('C6', d.incoterm);
     if (d.incoterm) set('K7', `Requested Price (${d.incoterm} US$)`);
     { const W = qtyWord(d); set('L7', `${W} in units`); set('M7', `${W} in $`); set(`K${PARAM}`, `Total ${W.toLowerCase()} in $:`); }
-    [['P9', 'qcPct'], ['Q9', 'customPct'], ['R9', 'inlandPct'], ['S9', 'whPct'], ['U9', 'marginPct']].forEach(([a, k]) => set(a, n(d[k]) === null ? null : n(d[k]) / 100));
+    [['P9', 'qcPct'], ['Q9', 'customPct'], ['R9', 'inlandPct'], ['S9', 'whPct'], ['U9', 'marginPct'], ...(CM ? [['X9', 'commPct']] : [])].forEach(([a, k]) => set(a, n(d[k]) === null ? null : n(d[k]) / 100));
     set(`H${PARAM}`, n(d.fx)); set(`J${PARAM}`, n(d.freight));
     const lines = (d.lines || []).filter(lineUsed).slice(0, MAX_LINES);
-    const FORM = ['H', 'I', 'J', 'M', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V'];
+    const FORM = ['H', 'I', 'J', 'M', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', ...(CM ? ['X', 'Y'] : [])];
     for (let i = 0; i < MAX_LINES; i++) {
       const r = FIRST + i, l = lines[i];
       if (!l) { ws.getRow(r).hidden = i > 0 || lines.length > 0; for (const c of FORM) fval(c + r, ''); if (!lines.length && i === 0) set('A' + r, null); continue; }
       const c = calcTender(l, d);
       set('A' + r, i + 1); set('B' + r, l.generic); set('C' + r, l.dmf); set('D' + r, l.carton); set('E' + r, l.volume); set('F' + r, l.mfg);
-      set('G' + r, num(l.pts)); set('K' + r, n(priceOf(l))); set('L' + r, n(l.units)); set('N' + r, n(l.cop)); set('W' + r, n(l.lastWon)); set('AF' + r, n(l.upc));
-      set('X' + r, num(l.hiQty)); set('Y' + r, l.hiMmyy); set('Z' + r, l.hiCo); set('AA' + r, num(l.hiPrice));
-      set('AB' + r, num(l.loQty)); set('AC' + r, l.loMmyy); set('AD' + r, l.loCo); set('AE' + r, num(l.loPrice));
+      set('G' + r, num(l.pts)); set('K' + r, n(priceOf(l))); set('L' + r, n(l.units)); set('N' + r, n(l.cop)); set('W' + r, n(l.lastWon)); set(cl(32 + X2) + r, n(l.upc));
+      set(E(0) + r, num(l.hiQty)); set(E(1) + r, l.hiMmyy); set(E(2) + r, l.hiCo); set(E(3) + r, num(l.hiPrice));
+      set(E(4) + r, num(l.loQty)); set(E(5) + r, l.loMmyy); set(E(6) + r, l.loCo); set(E(7) + r, num(l.loPrice));
       fval('J' + r, c.freightU); fval('I' + r, c.exUsd); fval('H' + r, c.exInr); fval('M' + r, c.biz); fval('O' + r, c.gm);
       fval('P' + r, c.qc); fval('Q' + r, c.custom); fval('R' + r, c.inland); fval('S' + r, c.wh); fval('T' + r, c.landed); fval('U' + r, c.margin); fval('V' + r, c.quote);
+      if (CM) { fval('X' + r, c.commission); fval('Y' + r, c.gmAfter); }
     }
     fval(`M${PARAM}`, totals(d).biz);
     set('E' + TT, boxRich(PRICE_TO, d.priceTo)); set('E' + (TT + 1), boxRich(PURCHASE, d.purchase)); set('E' + (TT + 2), boxRich(THROUGH, d.through));
@@ -217,8 +228,8 @@
     { const rc = ws.getCell('E' + (TT + 9)); rc.style = { ...rc.style, alignment: { horizontal: 'left', vertical: 'top', wrapText: true, indent: 1 } };
       const lines_ = Math.max(1, Math.ceil(String(d.termRemarks || '').length / 160) + (String(d.termRemarks || '').match(/\n/g) || []).length);
       ws.getRow(TT + 9).height = Math.max(28, Math.min(160, lines_ * 24)); }
-    set('A' + SG, d.bdm); set('E' + SG, d.bdm2); set('K' + SG, d.checker); set('P' + SG, d.approver1); set('X' + SG, d.approver2);
-    ws.pageSetup = { ...(ws.pageSetup || {}), printArea: `A$1:AE$${SG + 6}`, printTitlesRow: '7:9', orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: lines.length > 20 ? 0 : 1,
+    set('A' + SG, d.bdm); set('E' + SG, d.bdm2); set('K' + SG, d.checker); set('P' + SG, d.approver1); set(cl(24 + X2) + SG, d.approver2);
+    ws.pageSetup = { ...(ws.pageSetup || {}), printArea: `A$1:${cl(31 + X2)}$${SG + 6}`, printTitlesRow: '7:9', orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: lines.length > 20 ? 0 : 1,
       horizontalCentered: true, margins: { left: 0.3, right: 0.3, top: 0.4, bottom: 0.5, header: 0.2, footer: 0.2 } };
     if (meta) {
       const tag = [meta.no, meta.status, meta.approved].filter(Boolean).join('  ·  ');
@@ -277,6 +288,6 @@
     wb.calcProperties = { ...(wb.calcProperties || {}), fullCalcOnLoad: true };
     return wb.xlsx.writeBuffer();
   }
-  return { TENDER_FIELDS, TENDER_NUM, TENDER_HEAD, TENDER_TERMS, PCT, headOf, termsOf, calcTender, QTY_BASIS, qtyWord, MAX_LINES, CHANGE_FIELDS, CHANGE_NUM, kindOf, fieldsOf, numOf, calcSide, calcChange, KINDS, DEAL, INCOTERM, DMF, CARTON, PRICE_TO, PURCHASE, THROUGH, LISTS, LINE_LISTS, LINE_FIELDS, LINE_NUM, LINE_LABEL,
+  return { isTender, pctOf, TENDER_FIELDS, TENDER_NUM, TENDER_HEAD, TENDER_TERMS, PCT, headOf, termsOf, calcTender, QTY_BASIS, qtyWord, MAX_LINES, CHANGE_FIELDS, CHANGE_NUM, kindOf, fieldsOf, numOf, calcSide, calcChange, KINDS, DEAL, INCOTERM, DMF, CARTON, PRICE_TO, PURCHASE, THROUGH, LISTS, LINE_LISTS, LINE_FIELDS, LINE_NUM, LINE_LABEL,
     HEAD, TERM_FIELDS, SIGN_FIELDS, LABEL, TEXT, DEFAULTS, SUGGEST, n, has, priceOf, calcLine, lineUsed, totals, missing, toXlsx, ddmmyyyy };
 });

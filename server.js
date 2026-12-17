@@ -474,14 +474,14 @@ async function nextPaNo(kind) {
   return pre + String(max + 1).padStart(3, '0');
 }
 function cleanPa(body, kind) {
-  const o = { kind: ['change', 'tender'].includes(kind) ? kind : 'trade' };
+  const o = { kind: ['change', 'tender', 'tenderc'].includes(kind) ? kind : 'trade' };
   const FIELDS = PAE.fieldsOf(o.kind), NUM = PAE.numOf(o.kind);
   for (const k of PAE.TEXT) o[k] = str(body[k], k === 'remarks' || k === 'termRemarks' ? 2000 : 300);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(o.date)) o.date = '';
   for (const [k, list] of Object.entries(PAE.LISTS)) if (!list.includes(o[k])) o[k] = '';
   const nn = v => { const x = PAE.n(v); return x === null ? '' : x; };
   o.fx = nn(body.fx); o.freight = nn(body.freight);
-  if (o.kind === 'tender') { o.dealType = 'Tender'; for (const k of PAE.PCT) o[k] = nn(body[k]); }
+  if (PAE.isTender(o.kind)) { o.dealType = 'Tender'; for (const k of PAE.pctOf(o.kind)) o[k] = nn(body[k]); }
   o.lines = (Array.isArray(body.lines) ? body.lines : []).slice(0, PAE.MAX_LINES).map(l => {
     const x = {}; l = l || {};
     for (const k of FIELDS) x[k] = NUM.includes(k) ? nn(l[k]) : str(l[k], k === 'generic' ? 250 : 80);
