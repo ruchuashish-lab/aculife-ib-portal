@@ -1750,7 +1750,7 @@ app.get('/api/mp/meta', auth, wrap(async (req, res) => {
   await mpTick();
   const team = mpTeam(req.user); const regs = team === 'ib' ? await regionsFor(req.user) : null;
   const months = (await q(`SELECT m.ym, m.fx, COUNT(r.id) FILTER (WHERE ${team === 'ib' ? 'r.region = ANY($1)' : "r.status <> 'draft'"})::int AS rows,
-    COUNT(r.id) FILTER (WHERE r.status = 'draft'${team === 'ib' ? ' AND r.region = ANY($1)' : ''})::int AS drafts
+    COUNT(r.id) FILTER (WHERE r.status ${team === 'ib' ? "IN ('draft','changed') AND r.region = ANY($1)" : "= 'draft'"})::int AS drafts
     FROM mp_months m LEFT JOIN mp_rows r ON r.ym = m.ym GROUP BY m.ym, m.fx ORDER BY m.ym DESC`, team === 'ib' ? [regs] : [])).rows;
   const st = await getSettings();
   res.json({ months: months.map(m => ({ ym: m.ym, fx: +m.fx, rows: m.rows, drafts: team === 'ib' || team === 'admin' ? m.drafts : 0 })), current: istYm(0), team: mpTeam(req.user), generics: await mpGenerics(),
@@ -1828,7 +1828,9 @@ app.put('/api/mp/rows', auth, wrap(async (req, res) => {
       if (d[k] !== v) { d[k] = v; changed = true; }
     }
     if (!changed) continue;
-    await q('UPDATE mp_rows SET data=$1, hist=$2, region=$3, country=$4, updated_by=$5, updated_at=NOW() WHERE id=$6', [JSON.stringify(d), JSON.stringify(hist), region, country, req.user.login_id, r.id]);
+    // an IB change to a submitted row is marked 'changed' until the user submits it again
+    const newSt = team === 'ib' && r.status === 'submitted' ? 'changed' : r.status;
+    await q('UPDATE mp_rows SET data=$1, hist=$2, region=$3, country=$4, updated_by=$5, updated_at=NOW(), status=$7 WHERE id=$6', [JSON.stringify(d), JSON.stringify(hist), region, country, req.user.login_id, r.id, newSt]);
     saved++;
     // CF = Yes: the row stays in this month and a copy appears in next month straight away; back to No removes an untouched copy
     const isCf = d.cf === 'Yes';
@@ -1845,7 +1847,7 @@ app.post('/api/mp/months/:ym/submit', auth, wrap(async (req, res) => {
   const team = mpTeam(req.user); if (team !== 'ib' && team !== 'admin') return bad(res, 'Only the IB team submits plans', 403);
   const regs = team === 'ib' ? await regionsFor(req.user) : null;
   const ids = Array.isArray((req.body || {}).ids) ? req.body.ids.map(x => parseInt(x, 10)).filter(Boolean) : null;
-  const r = await q(`UPDATE mp_rows SET status='submitted', submitted_by=$2, submitted_at=NOW() WHERE ym=$1 AND status='draft'${regs ? ' AND region = ANY($3)' : ''}${ids ? ` AND id = ANY($${regs ? 4 : 3})` : ''} RETURNING id, region, country`,
+  const r = await q(`UPDATE mp_rows SET status='submitted', submitted_by=$2, submitted_at=NOW() WHERE ym=$1 AND status IN ('draft','changed')${regs ? ' AND region = ANY($3)' : ''}${ids ? ` AND id = ANY($${regs ? 4 : 3})` : ''} RETURNING id, region, country`,
     [req.params.ym, req.user.login_id, ...(regs ? [regs] : []), ...(ids ? [ids] : [])]);
   if (r.rowCount) await q("UPDATE mp_rows SET status='submitted', submitted_by=$2, submitted_at=NOW() WHERE status='draft' AND src_id = ANY($1)", [r.rows.map(x => x.id), req.user.login_id]);
   if (r.rowCount && team === 'ib') pushMpSubmitted(req.user, req.params.ym, r.rows);

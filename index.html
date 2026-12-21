@@ -406,10 +406,10 @@ async function mpView(v,m){
  // Country, Partner, Generic, Pack size, FI No. and Quantity come first and stay in view while scrolling right
  const idCols=['bdm','region','country','cls','partner','generic','pack','container','unit'];
  const inView=MPE.COLS.filter(c=>MPV.view==='all'||idCols.includes(c.k)||MPE.PINNED.includes(c.k)||c.team===MPV.view||(MPV.view==='ib'&&MO.ibAll&&false));
- const cols=[...MPE.PINNED.map(k=>MPE.BY[k]),...inView.filter(c=>!MPE.PINNED.includes(c.k))];
+ const cols=inView; // natural A → AO order; the pinned columns only stick once you scroll past them
  const editable=(r,c)=>MPE.canEdit(admin?'ib':team,c.k,admin,MO.ibAll)&&(team!=='ib'||canWrite(r.region));
  const nd=Object.keys(MPV.dirty).length;
- const draftIds=shown.filter(r=>r.status==='draft').map(r=>r.id),nDraft=draftIds.length;
+ const draftIds=shown.filter(r=>r.status==='draft'||r.status==='changed').map(r=>r.id),nDraft=draftIds.length;
  const dd=MPE.ddmmyy;
  const fmtN=(x,k)=>x===null||x===undefined||x===''?'':Number(x).toLocaleString('en-IN',{maximumFractionDigits:k==='qty'?0:2,minimumFractionDigits:k==='qty'?0:2});
  // earlier dates / comments, struck out (comments: the last 3 shown, all kept in the Excel download)
@@ -435,12 +435,13 @@ async function mpView(v,m){
   if(c.t==='long')return `<td>${histHtml(r,c.k)}<textarea rows="1" ${a} style="${sb}min-width:220px">${esc(x)}</textarea></td>`;
   if(MPE.HIST.includes(c.k))return `<td>${histHtml(r,c.k)}<input ${a} value="${esc(x)}" style="${sb}min-width:140px"></td>`;
   return `<td><input ${a} value="${esc(x)}" style="${sb}min-width:${c.k==='partner'?150:c.k==='fiNo'?85:c.k==='bdm'?110:120}px"></td>`;};
+ const lblAt=Math.max(0,cols.findIndex(c=>c.k==='country'));
  const totRow=(t,gi)=>{const cls=t.kind==='country'?'mpt1':t.kind==='region'?'mpt2':'mpt3';const label=t.kind==='country'?`${t.country} – Total`:t.kind==='region'?`${t.region} – Region total`:'GRAND TOTAL';
-  return `<tr class="${cls}"><td></td>${cols.map((c,ci)=>MPE.SUMS.includes(c.k)?`<td class="num" data-mpt="${gi}:${c.k}">${fmtN(t.sums[c.k],c.k)}</td>`:ci===0?`<td colspan="1" style="white-space:normal;min-width:120px">${esc(label)} <span class="muted small">(${t.count})</span></td>`:'<td></td>').join('')}</tr>`;};
+  return `<tr class="${cls}"><td></td>${cols.map((c,ci)=>MPE.SUMS.includes(c.k)?`<td class="num" data-mpt="${gi}:${c.k}">${fmtN(t.sums[c.k],c.k)}</td>`:ci===lblAt?`<td colspan="1" style="white-space:normal;min-width:120px">${esc(label)} <span class="muted small">(${t.count})</span></td>`:'<td></td>').join('')}</tr>`;};
  let rn=0;
- const body=G.map((t,gi)=>t.kind==='row'?`<tr data-mprow="${t.row.id}" ${t.row.status==='draft'?'class="mpdr"':''}><td class="small muted" style="white-space:nowrap">${++rn}${t.row.status==='draft'?`<span class="mpbd" title="Saved – not yet submitted to admin">Draft</span>`:''}${t.row.carried?` <span title="Carried forward from ${esc(MPE.ymLabel(t.row.carried))}" style="color:#2e6da4">↪</span>`:''}${admin?` <button class="btn sm" data-mpdel="${t.row.id}" title="Delete row (admin only)" style="padding:0 5px">✕</button>`:''}</td>${cols.map(c=>cell(t.row,c)).join('')}</tr>`:totRow(t,gi)).join('');
+ const body=G.map((t,gi)=>t.kind==='row'?`<tr data-mprow="${t.row.id}" ${t.row.status==='draft'||t.row.status==='changed'?'class="mpdr"':''}><td class="small muted" style="white-space:nowrap">${++rn}${t.row.status==='draft'?`<span class="mpbd" title="Saved – not yet submitted to admin">Draft</span>`:t.row.status==='changed'?`<span class="mpbd" title="Changes saved – not yet submitted again">Changed</span>`:''}${t.row.carried?` <span title="Carried forward from ${esc(MPE.ymLabel(t.row.carried))}" style="color:#2e6da4">↪</span>`:''}${admin?` <button class="btn sm" data-mpdel="${t.row.id}" title="Delete row (admin only)" style="padding:0 5px">✕</button>`:''}</td>${cols.map(c=>cell(t.row,c)).join('')}</tr>`:totRow(t,gi)).join('');
  const canAdd=admin||(team==='ib'&&ctyOk.length);
- v.innerHTML=`<div class="mptabs">${months.slice(-8).map(x=>`<button class="mptab ${x.ym===MPV.ym?'on':''}" data-mpm="${x.ym}">${esc(MPE.ymLabel(x.ym))}${x.ym===M.current?' <span class="small">(this month)</span>':''} <span class="cnt">${x.rows}</span>${x.drafts?` <span class="mpbd" title="Rows saved but not yet submitted">${x.drafts} draft</span>`:''}</button>`).join('')}
+ v.innerHTML=`<div class="mptabs">${months.slice(-8).map(x=>`<button class="mptab ${x.ym===MPV.ym?'on':''}" data-mpm="${x.ym}">${esc(MPE.ymLabel(x.ym))}${x.ym===M.current?' <span class="small">(this month)</span>':''} <span class="cnt">${x.rows}</span>${x.drafts?` <span class="mpbd" title="Rows saved but not yet submitted">${x.drafts} to submit</span>`:''}</button>`).join('')}
    ${admin?`<button class="btn sm" id="mpNewM" title="Open another month">＋ Month</button>`:''}</div>
  <div class="card" style="padding:10px 12px">
   <div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">
@@ -449,7 +450,7 @@ async function mpView(v,m){
    <label class="f">Search<input id="mpQ" value="${esc(MPV.f.q)}" placeholder="partner, product, BDM…" style="width:170px"></label>
    <label class="f">Columns<select id="mpV">${Object.entries(MP_VIEWS).map(([k,l])=>`<option value="${k}" ${k===MPV.view?'selected':''}>${l}</option>`).join('')}</select></label>
    ${zoomSel('mpZ')}
-   <label class="f">Freeze<select id="mpF">${[[0,'None'],[6,'Country to Quantity']].map(([k,l])=>`<option value="${k}" ${+k===+MPV.frz?'selected':''}>${l}</option>`).join('')}</select></label>
+   <label class="f">Freeze<select id="mpF">${[[0,'None'],[6,'C · E · F · G · M · S']].map(([k,l])=>`<option value="${k}" ${+k===+MPV.frz?'selected':''}>${l}</option>`).join('')}</select></label>
    <span class="sp"></span>
    ${admin?`<label class="f" title="Exchange rate used for Plan (INR) – cell V1">Rate INR/US$<span style="display:flex;gap:4px"><input id="mpFx" value="${fx}" style="width:64px"><button class="btn sm" id="mpFxS">Set</button></span></label>`:`<span class="small muted" title="Plan (INR) = Plan (USD) × rate">Rate ${fx} INR/US$</span>`}
    ${admin?`<label class="small" style="display:flex;gap:5px;align-items:center;max-width:170px" title="When ticked, the IB team can fill PPC, Finance, Imp-Exp and Logistics columns too in this month"><input type="checkbox" id="mpIbAll" ${MO.ibAll?'checked':''}> IB team fills all columns this month</label>`:''}
@@ -459,14 +460,16 @@ async function mpView(v,m){
    <button class="btn sm" id="mpS" ${nd?'':'disabled'} title="Save – stays with you until you submit">💾 Save${nd?` (${nd})`:''}</button>
    ${team==='ib'?`<button class="btn p sm" id="mpSub" ${nDraft||nd?'':'disabled'} title="Send your saved rows to admin and the PPC, Finance, Imp-Exp and Logistics teams">📤 Submit${nDraft?` (${nDraft})`:''}</button>`:''}
   </div>
-  <div class="small muted" style="margin-top:6px">${team==='ib'?(MO.ibAll?`<b>In ${esc(MPE.ymLabel(MPV.ym))} you fill every column</b> for your regions and can add rows (only an admin can delete).`:'You fill columns A–AB for your regions and can add rows (only an admin can delete).')+' <b>Save</b> keeps rows with you (marked <span class="mpbd">Draft</span>); <b>Submit</b> sends them to admin and the other teams. After submitting you can keep updating.':admin?'Admin: every column, add and delete rows.':`You fill the ${esc(MPE.TEAMS[team])} columns ${MP_RANGE[team]} for every region.`} Every update keeps the earlier date or comment <s>struck out</s>. Saving <b>CF = Yes</b> keeps the row here and copies it into next month at once.${admin?` <a href="#" id="mpCarry">Copy CF rows to ${esc(MPE.ymLabel(MPE.ymNext(MPV.ym)))} now</a> · <a href="#" id="mpGenUp">Update Generic Names master</a>`:''}</div>
+  <div class="small muted" style="margin-top:6px">${team==='ib'?(MO.ibAll?`<b>In ${esc(MPE.ymLabel(MPV.ym))} you fill every column</b> for your regions and can add rows (only an admin can delete).`:'You fill columns A–AB for your regions and can add rows (only an admin can delete).')+' <b>Save</b> keeps rows with you (marked <span class="mpbd">Draft</span>); <b>Submit</b> sends them to admin and the other teams. Changes after submitting show as <span class="mpbd">Changed</span> until you submit again.':admin?'Admin: every column, add and delete rows.':`You fill the ${esc(MPE.TEAMS[team])} columns ${MP_RANGE[team]} for every region.`} Every update keeps the earlier date or comment <s>struck out</s>. Saving <b>CF = Yes</b> keeps the row here and copies it into next month at once.${admin?` <a href="#" id="mpCarry">Copy CF rows to ${esc(MPE.ymLabel(MPE.ymNext(MPV.ym)))} now</a> · <a href="#" id="mpGenUp">Update Generic Names master</a>`:''}</div>
  </div>
  ${G.length?`<div class="tbl mpg" id="mpTbl" style="max-height:72vh"><table style="zoom:${gridZoom()}"><thead><tr><th>#</th>${cols.map(c=>`<th style="background:${MP_TEAMCLR[c.team]};color:#1f2d3d" title="${esc(MPE.TEAMS[c.team])}">${esc(MPE.headerOf(c,MPV.ym,fx))}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>`
   :`<div class="card muted" style="padding:28px;text-align:center">No rows in ${esc(MPE.ymLabel(MPV.ym))} yet.${canAdd?' Click <b>＋ Add rows</b> to start the plan.':''}</div>`}`;
- // freeze first columns (# + chosen columns)
+ // freeze: Country, Partner, Generic, Pack Size, FI No. and Quantity stay where they are and only stick to the left once you scroll past them
  const t=v.querySelector('#mpTbl');
- if(t){const fz=Math.min(+MPV.frz,cols.length);requestAnimationFrame(()=>{const tr=t.querySelector('thead tr');if(!tr)return;let left=0;const lefts=[];for(let i=0;i<=fz;i++){lefts.push(left);left+=tr.children[i].offsetWidth;}
-   t.querySelectorAll('tr').forEach(row=>{for(let i=0;i<=fz&&i<row.children.length;i++){const el=row.children[i];el.style.position='sticky';el.style.left=lefts[i]+'px';el.style.zIndex=el.tagName==='TH'?4:2;if(!el.style.background&&el.tagName==='TD')el.style.background=/mpt\d/.test(row.className)?'':row.classList.contains('mpdr')?'#fffbea':'#fff';}});});
+ if(t){requestAnimationFrame(()=>{const tr=t.querySelector('thead tr');if(!tr)return;
+   const idx=[0,...(+MPV.frz?cols.map((c,i)=>MPE.PINNED.includes(c.k)?i+1:-1).filter(i=>i>0):[])];let left=0;const lefts={};idx.forEach(i=>{lefts[i]=left;left+=tr.children[i].offsetWidth;});
+   t.querySelectorAll('tr').forEach(row=>{if(row.children.length!==tr.children.length)return;idx.forEach(i=>{const el=row.children[i];el.style.position='sticky';el.style.left=lefts[i]+'px';el.style.zIndex=el.tagName==='TH'?4:2;
+     if(idx.length>1&&i===idx[idx.length-1])el.style.boxShadow='3px 0 3px -2px rgba(0,0,0,.18)';if(!el.style.background&&el.tagName==='TD')el.style.background=/mpt\d/.test(row.className)?'':row.classList.contains('mpdr')?'#fffbea':'#fff';});});});
   if(MPV.pos){t.scrollTop=MPV.pos.t;t.scrollLeft=MPV.pos.l;}
   if(MPV.toRow){const tr=t.querySelector(`tr[data-mprow="${MPV.toRow}"]`);MPV.toRow=null;if(tr)t.scrollTop=tr.offsetTop-80;}
   t.onscroll=()=>{MPV.pos={t:t.scrollTop,l:t.scrollLeft};};

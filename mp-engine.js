@@ -3,7 +3,7 @@
  *   A–AB  IB team (Country C picks Region B + Classification D; Generic F picks Pack size G, Container H, Mfg unit I)
  *   AC–AF PPC team · AG Finance · AH–AJ Imp-Exp team · AK–AO Logistics
  *   Inco term sits before FOB Value (Y), so: X FOB price/unit, Y Inco term, Z FOB value, AA payment terms
- *   U = S × T (plan USD) · V = U × rate in V1 (plan INR) · X = T − W (FOB price/unit) · Z = X × S (FOB value)
+ *   U = S × T (plan USD) · V = U × rate in V1 (plan INR) · Y = T − X (FOB price/unit) · Z = Y × S (FOB value)
  *   A month can be opened to the IB team for every column (e.g. December 2026)
  * Dates: when a date already filled is changed, the old date is kept and shown struck out.
  */
@@ -25,8 +25,8 @@
     ['M', 'fiNo', 'FI No.', 'text', 'ib'], ['N', 'fiDate', 'FI DATE ddmmyy', 'date', 'ib'], ['O', 'fiBy', 'FI BY ddmmyy', 'date', 'ib'],
     ['P', 'fiai', 'FI/AI', 'text', 'ib'], ['Q', 'cf', 'CF', 'cf', 'ib'], ['R', 'payBy', 'Payment by ddmmyy', 'date', 'ib'],
     ['S', 'qty', 'Quantity', 'num', 'ib'], ['T', 'price', 'Price unit  USD', 'num', 'ib'], ['U', 'planUsd', 'Plan (USD)', 'calc', 'ib'],
-    ['V', 'planInr', 'Plan (INR)', 'calc', 'ib'], ['W', 'freight', 'Freight / Unit', 'num', 'ib'], ['X', 'fobUnit', 'FOB Price/ Unit', 'calc', 'ib'],
-    ['Y', 'inco', 'Inco term', 'inco', 'ib'], ['Z', 'fobValue', 'FOB Value', 'calc', 'ib'], ['AA', 'terms', 'Current Payment Terms', 'text', 'ib'],
+    ['V', 'planInr', 'Plan (INR)', 'calc', 'ib'], ['W', 'inco', 'Inco term', 'inco', 'ib'], ['X', 'freight', 'Freight / Unit', 'num', 'ib'],
+    ['Y', 'fobUnit', 'FOB Price/ Unit', 'calc', 'ib'], ['Z', 'fobValue', 'FOB Value', 'calc', 'ib'], ['AA', 'terms', 'Current Payment Terms', 'text', 'ib'],
     ['AB', 'ibdNote', 'IBD Commnets spl instructions', 'long', 'ib'],
     ['AC', 'pmDate', 'Packing material Date ddmmyy', 'date', 'ppc'], ['AD', 'prodDate', 'Production date ddmmyy', 'date', 'ppc'],
     ['AE', 'packDate', 'Packing date ddmmyy', 'date', 'ppc'], ['AF', 'ppcNote', 'PPC Commnets', 'long', 'ppc'],
