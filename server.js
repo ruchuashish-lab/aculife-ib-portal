@@ -80,6 +80,11 @@ async function migrate() {
     region TEXT NOT NULL, country TEXT, data JSONB NOT NULL, updated_by TEXT, updated_at TIMESTAMPTZ)`);
   await q('CREATE INDEX IF NOT EXISTS ws_rows_ws ON ws_rows(ws_id, region)');
   await q('ALTER TABLE ws_rows ADD COLUMN IF NOT EXISTS added_by TEXT'); // rows the team added at the end of a sheet
+  // Monthly Planner: one sheet per month, rows filled by the IB team, PPC, Finance and Logistics
+  await q(`CREATE TABLE IF NOT EXISTS mp_months(ym TEXT PRIMARY KEY, fx NUMERIC NOT NULL DEFAULT 93, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+  await q(`CREATE TABLE IF NOT EXISTS mp_rows(id SERIAL PRIMARY KEY, ym TEXT NOT NULL REFERENCES mp_months(ym) ON DELETE CASCADE, seq INTEGER NOT NULL, region TEXT NOT NULL, country TEXT NOT NULL,
+    data JSONB NOT NULL DEFAULT '{}', hist JSONB NOT NULL DEFAULT '{}', carried TEXT, src_id INTEGER, created_by TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_by TEXT, updated_at TIMESTAMPTZ)`);
+  await q('CREATE INDEX IF NOT EXISTS mp_rows_ym ON mp_rows(ym, region)');
   await q('ALTER TABLE ws_rows ADD COLUMN IF NOT EXISTS fx JSONB');
   await q('ALTER TABLE ws_rows ADD COLUMN IF NOT EXISTS orow INTEGER');
   // other tabs of the uploaded workbook that the sheet's formulas use (e.g. Base, Settings) – kept so the formulas still work
@@ -245,6 +250,13 @@ async function auth(req, res, next) {
       || /^\/api\/(notes|priority|tasks)(\/|$)/.test(p);
     if (!ok || (p === '/api/settings' && req.method !== 'GET')) return res.status(403).json({ error: 'This login can only use Stericon sales data, Approval Notes and Task Sheet' });
   }
+  // PPC / Finance / Logistics logins use only the Monthly Planner
+  if (MP_TEAMS.includes(u.role)) {
+    const p = req.baseUrl + req.path;
+    const ok = ['/api/me', '/api/me/password', '/api/logout', '/api/settings'].includes(p) || /^\/api\/(mp|push)(\/|$)/.test(p);
+    if (req.method === 'GET' && ['/api/notes', '/api/priority', '/api/fieldwork', '/api/pa', '/api/worksheets'].includes(p)) return res.json([]);
+    if (!ok || (p === '/api/settings' && req.method !== 'GET')) return res.status(403).json({ error: 'This login can only use the Monthly Planner' });
+  }
   // a region login limited to some pages (e.g. "Working Sheets only") cannot use the others
   if (u.role === 'region' && ownMods(u) && ownMods(u).length) {
     const p = req.baseUrl + req.path; const mods = ownMods(u); const hit = MOD_API.find(([re]) => re.test(p));
@@ -257,12 +269,14 @@ async function auth(req, res, next) {
 }
 const hash = t => crypto.createHash('sha256').update(t).digest('hex');
 // pages of the portal, and the server addresses that belong to each
-const MODS = ['approval-notes', 'priority-sheet', 'price-approval', 'sales-data', 'prt-data', 'field-work', 'working-sheets'];
-const MOD_NAME = { 'approval-notes': 'Approval Notes', 'priority-sheet': 'Task Sheet', 'price-approval': 'Price Approval', 'sales-data': 'Sales Data', 'prt-data': 'PRT Data', 'field-work': 'Field Work', 'working-sheets': 'Working Sheets' };
-const MOD_API = [[/^\/api\/notes(\/|$)/, 'approval-notes'], [/^\/api\/(priority|tasks)(\/|$)/, 'priority-sheet'], [/^\/api\/pa(\/|$)/, 'price-approval'], [/^\/api\/sales(\/|$)/, 'sales-data'], [/^\/api\/prt(\/|$)/, 'prt-data'], [/^\/api\/fieldwork(\/|$)/, 'field-work'], [/^\/api\/worksheets(\/|$)/, 'working-sheets']];
+const MODS = ['approval-notes', 'priority-sheet', 'price-approval', 'sales-data', 'prt-data', 'field-work', 'working-sheets', 'monthly-planner'];
+const MP_TEAMS = ['ppc', 'finance', 'logistics']; // login types that work only in the Monthly Planner
+const MOD_NAME = { 'approval-notes': 'Approval Notes', 'priority-sheet': 'Task Sheet', 'price-approval': 'Price Approval', 'sales-data': 'Sales Data', 'prt-data': 'PRT Data', 'field-work': 'Field Work', 'working-sheets': 'Working Sheets', 'monthly-planner': 'Monthly Planner' };
+const MOD_API = [[/^\/api\/notes(\/|$)/, 'approval-notes'], [/^\/api\/(priority|tasks)(\/|$)/, 'priority-sheet'], [/^\/api\/pa(\/|$)/, 'price-approval'], [/^\/api\/sales(\/|$)/, 'sales-data'], [/^\/api\/prt(\/|$)/, 'prt-data'], [/^\/api\/fieldwork(\/|$)/, 'field-work'], [/^\/api\/worksheets(\/|$)/, 'working-sheets'], [/^\/api\/mp(\/|$)/, 'monthly-planner']];
 const ownMods = u => { let m = null; try { m = JSON.parse(u.modules || 'null'); } catch (e) {} return Array.isArray(m) ? m.filter(x => MODS.includes(x)) : null; };
 function userMods(u) {
   if (u.role === 'stericon') return ['approval-notes', 'priority-sheet', 'sales-data'];
+  if (MP_TEAMS.includes(u.role)) return ['monthly-planner'];
   if (u.role === 'region') { const m = ownMods(u); if (m && m.length) return m; }
   return MODS.slice();
 }
@@ -272,7 +286,7 @@ const wsAll = u => isAdmin(u) || (u.role === 'region' && !!u.ws_all); // full wo
 const userRegions = u => { let r = []; try { r = JSON.parse(u.regions || '[]'); } catch (e) {} if (!Array.isArray(r) || !r.length) r = u.region ? [u.region] : []; return r.map(String); };
 async function regionsFor(u) {
   const all = (await getSettings()).regions;
-  if (isAdmin(u) || u.role === 'stericon') return all;
+  if (isAdmin(u) || u.role === 'stericon' || MP_TEAMS.includes(u.role)) return all;
   return userRegions(u).filter(r => all.includes(r));
 }
 // Record visibility for Approval Notes and Task Sheet:
@@ -1457,7 +1471,7 @@ app.post('/api/users', auth, superOnly, wrap(async (req, res) => {
   const b = req.body || {};
   const login = str(b.loginId, 40).toUpperCase().replace(/\s+/g, '-');
   if (!/^[A-Z0-9._-]{3,40}$/.test(login)) return bad(res, 'Login ID: 3–40 letters, numbers, - _ .');
-  const role = ['admin', 'region', 'stericon'].includes(b.role) ? b.role : 'region';
+  const role = ['admin', 'region', 'stericon', ...MP_TEAMS].includes(b.role) ? b.role : 'region';
   const regs = (await getSettings()).regions;
   const list = role === 'region' ? pickRegions(b, regs) : [];
   // a login with the full working sheet does not need a region of its own
@@ -1471,7 +1485,7 @@ app.post('/api/users', auth, superOnly, wrap(async (req, res) => {
   const ex = await q('SELECT id FROM users WHERE login_id=$1', [login]);
   if (ex.rows.length) return bad(res, 'That Login ID already exists');
   await q('INSERT INTO users(login_id,name,role,region,regions,password_hash,modules,ws_all) VALUES($1,$2,$3,$4,$5,$6,$7,$8)', [login, str(b.name, 100), role, region, list.length ? JSON.stringify(list) : null, bcrypt.hashSync(pw, 11), mods ? JSON.stringify(mods) : null, role === 'region' && b.wsAll === true]);
-  res.json({ loginId: login, password: pw, region: list.join(', '), pages: mods ? mods.map(x => MOD_NAME[x]).join(', ') : 'All pages' });
+  res.json({ loginId: login, password: pw, region: list.join(', '), pages: MP_TEAMS.includes(role) ? `Monthly Planner (${{ ppc: 'PPC', finance: 'Finance', logistics: 'Logistics' }[role]} columns)` : mods ? mods.map(x => MOD_NAME[x]).join(', ') : 'All pages' });
 }));
 app.post('/api/users/generate', auth, superOnly, wrap(async (req, res) => {
   const regs = (await getSettings()).regions;
@@ -1523,7 +1537,7 @@ app.post('/api/users/:id/reset', auth, superOnly, wrap(async (req, res) => {
   const pw = newPassword();
   await q('UPDATE users SET password_hash=$1 WHERE id=$2', [bcrypt.hashSync(pw, 11), id]);
   await q('DELETE FROM sessions WHERE user_id=$1', [id]);
-  res.json({ loginId: u.login_id, password: pw, region: u.role === 'region' ? userRegions(u).join(', ') : '', pages: u.role === 'region' && ownMods(u) && ownMods(u).length ? ownMods(u).map(x => MOD_NAME[x]).join(', ') : 'All pages' });
+  res.json({ loginId: u.login_id, password: pw, region: u.role === 'region' ? userRegions(u).join(', ') : '', pages: MP_TEAMS.includes(u.role) ? 'Monthly Planner' : u.role === 'region' && ownMods(u) && ownMods(u).length ? ownMods(u).map(x => MOD_NAME[x]).join(', ') : 'All pages' });
 }));
 app.delete('/api/users/:id', auth, superOnly, wrap(async (req, res) => {
   const id = parseInt(req.params.id, 10) || 0;
@@ -1677,8 +1691,160 @@ app.post('/api/push/test', auth, wrap(async (req, res) => {
   res.json({ ok: true, sent: n });
 }));
 
+/* ---------- Monthly Planner ----------
+   One sheet per month. IB team fills A–AB for its own regions and adds rows (only admins delete);
+   PPC (AC–AF), Finance (AG) and Logistics (AH–AO) fill their columns for every region.
+   A date that is changed keeps the earlier date (shown struck out). On the 1st, CF = Yes rows move to the new month. */
+const MPE = require(findFile('mp-engine.js') || './mp-engine.js');
+let MP_GEN = null; // generic names master: [name, pack size, container, mfg unit]
+async function mpGenerics() {
+  if (MP_GEN) return MP_GEN;
+  const r = (await q("SELECT v FROM app_kv WHERE k='mp_generics'")).rows[0];
+  if (r) MP_GEN = parse(r.v);
+  else { try { MP_GEN = JSON.parse(fs.readFileSync(findFile('mp-generics.json'), 'utf8')); } catch (e) { MP_GEN = []; console.warn('mp-generics.json not found – generic list is empty'); } }
+  return MP_GEN;
+}
+const mpTeam = u => (isAdmin(u) ? 'admin' : MP_TEAMS.includes(u.role) ? u.role : 'ib');
+const istYm = (shift = 0) => { const d = new Date(Date.now() + 330 * 60000); let y = d.getUTCFullYear(), m = d.getUTCMonth() + 1 + shift; while (m > 12) { m -= 12; y++; } return MPE.ym(y, m); };
+async function mpEnsure(ymv) {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(ymv)) return false;
+  const prev = (await q('SELECT fx FROM mp_months WHERE ym < $1 ORDER BY ym DESC LIMIT 1', [ymv])).rows[0];
+  await q('INSERT INTO mp_months(ym, fx) VALUES($1,$2) ON CONFLICT (ym) DO NOTHING', [ymv, prev ? prev.fx : 93]);
+  return true;
+}
+// rows marked CF = Yes in a month are copied into the next month (once per row), with everything filled so far
+async function mpCarry(fromYm, by) {
+  const toYm = MPE.ymNext(fromYm); await mpEnsure(toYm);
+  const src = (await q(`SELECT * FROM mp_rows WHERE ym=$1 AND data->>'cf' = 'Yes' AND id NOT IN (SELECT src_id FROM mp_rows WHERE ym=$2 AND src_id IS NOT NULL) ORDER BY seq`, [fromYm, toYm])).rows;
+  let seq = ((await q('SELECT MAX(seq) m FROM mp_rows WHERE ym=$1', [toYm])).rows[0].m || 0);
+  for (const r of src) await q('INSERT INTO mp_rows(ym,seq,region,country,data,hist,carried,src_id,created_by,updated_by,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,NOW())',
+    [toYm, ++seq, r.region, r.country, JSON.stringify(parse(r.data)), JSON.stringify(parse(r.hist) || {}), fromYm, r.id, by || 'system']);
+  return src.length;
+}
+async function mpTick() {
+  const cur = istYm(0); await mpEnsure(cur); await mpEnsure(istYm(1)); await mpEnsure(istYm(2)); // this month and the next two are always open
+  const prev = MPE.ymPrev(cur);
+  if ((await q('SELECT 1 FROM mp_months WHERE ym=$1', [prev])).rows.length && (await q("INSERT INTO push_log(day,kind) VALUES($1,'mp-carry') ON CONFLICT DO NOTHING RETURNING day", [cur])).rowCount) {
+    const k = await mpCarry(prev, 'system'); if (k) console.log(`Monthly Planner: ${k} CF rows carried from ${prev} to ${cur}`);
+  }
+}
+const mpRowOut = r => ({ id: String(r.id), seq: r.seq, region: r.region, country: r.country, d: parse(r.data) || {}, hist: parse(r.hist) || {}, carried: r.carried || undefined, by: r.updated_by || r.created_by, at: r.updated_at || r.created_at, createdBy: r.created_by });
+async function mpRowsFor(u, ymv) {
+  const all = (await q('SELECT * FROM mp_rows WHERE ym=$1 ORDER BY seq', [ymv])).rows;
+  if (mpTeam(u) !== 'ib') return all;
+  const regs = await regionsFor(u); return all.filter(r => regs.includes(r.region));
+}
+app.get('/api/mp/meta', auth, wrap(async (req, res) => {
+  await mpTick();
+  const months = (await q('SELECT m.ym, m.fx, COUNT(r.id)::int AS rows FROM mp_months m LEFT JOIN mp_rows r ON r.ym = m.ym GROUP BY m.ym, m.fx ORDER BY m.ym DESC')).rows;
+  const st = await getSettings();
+  res.json({ months: months.map(m => ({ ym: m.ym, fx: +m.fx, rows: m.rows })), current: istYm(0), team: mpTeam(req.user), generics: await mpGenerics(),
+    countries: Object.entries(st.countries || {}).map(([c, r]) => [c, r, (st.classes || {})[c] || '']), regions: st.regions || [] });
+}));
+app.get('/api/mp/months/:ym', auth, wrap(async (req, res) => {
+  const m = (await q('SELECT * FROM mp_months WHERE ym=$1', [req.params.ym])).rows[0]; if (!m) return bad(res, 'Month not found', 404);
+  res.json({ ym: m.ym, fx: +m.fx, rows: (await mpRowsFor(req.user, m.ym)).map(mpRowOut) });
+}));
+app.post('/api/mp/months', auth, wrap(async (req, res) => { // admin opens another month
+  if (!isAdmin(req.user)) return bad(res, 'Only an admin can open a month', 403);
+  const ymv = String((req.body || {}).ym || '');
+  if (!(await mpEnsure(ymv))) return bad(res, 'Choose a month');
+  await mpEnsure(MPE.ymNext(ymv)); await mpEnsure(MPE.ymNext(MPE.ymNext(ymv))); // the two months after it open too
+  res.json({ ok: true });
+}));
+app.put('/api/mp/months/:ym', auth, wrap(async (req, res) => { // admin: exchange rate (V1)
+  if (!isAdmin(req.user)) return bad(res, 'Only an admin can change the exchange rate', 403);
+  const fx = MPE.n((req.body || {}).fx); if (!(fx > 0 && fx < 10000)) return bad(res, 'Enter the exchange rate (INR per US$)');
+  const r = await q('UPDATE mp_months SET fx=$1 WHERE ym=$2', [fx, req.params.ym]); if (!r.rowCount) return bad(res, 'Month not found', 404);
+  res.json({ ok: true });
+}));
+app.post('/api/mp/months/:ym/carry', auth, wrap(async (req, res) => { // admin: move CF = Yes rows to next month now
+  if (!isAdmin(req.user)) return bad(res, 'Only an admin can do this', 403);
+  if (!(await q('SELECT 1 FROM mp_months WHERE ym=$1', [req.params.ym])).rows.length) return bad(res, 'Month not found', 404);
+  res.json({ ok: true, carried: await mpCarry(req.params.ym, req.user.login_id), to: MPE.ymNext(req.params.ym) });
+}));
+// IB team (own regions) and admins add rows; the country decides Region and Classification
+app.post('/api/mp/months/:ym/rows', auth, wrap(async (req, res) => {
+  const team = mpTeam(req.user); if (team !== 'ib' && team !== 'admin') return bad(res, 'Only the IB team adds rows', 403);
+  if (!(await q('SELECT 1 FROM mp_months WHERE ym=$1', [req.params.ym])).rows.length) return bad(res, 'Month not found', 404);
+  const st = await getSettings(); const b = req.body || {};
+  const key = Object.keys(st.countries || {}).find(c => wnorm(c) === wnorm(b.country)); if (!key) return bad(res, 'Choose the country');
+  const region = st.countries[key];
+  if (team === 'ib' && !(await regionsFor(req.user)).includes(region)) return bad(res, 'You can add rows only for your own regions', 403);
+  const howMany = Math.min(20, Math.max(1, parseInt(b.count, 10) || 1));
+  let seq = ((await q('SELECT MAX(seq) m FROM mp_rows WHERE ym=$1', [req.params.ym])).rows[0].m || 0); const ids = [];
+  const d = { region, country: key, cls: (st.classes || {})[key] || '', bdm: str(b.bdm, 80) };
+  for (let i = 0; i < howMany; i++) ids.push(String((await q('INSERT INTO mp_rows(ym,seq,region,country,data,created_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING id', [req.params.ym, ++seq, region, key, JSON.stringify(d), req.user.login_id])).rows[0].id));
+  res.json({ ok: true, ids });
+}));
+// save changed cells – each person only their own columns (and the IB team only its regions' rows)
+app.put('/api/mp/rows', auth, wrap(async (req, res) => {
+  const team = mpTeam(req.user); const admin = team === 'admin'; const items = Array.isArray((req.body || {}).items) ? req.body.items.slice(0, 2000) : [];
+  const regs = await regionsFor(req.user); const st = await getSettings(); const gens = await mpGenerics();
+  const genBy = new Map(gens.map(g => [String(g[0]).toLowerCase(), g]));
+  let saved = 0; const errors = [];
+  for (const it of items) {
+    const r = (await q('SELECT * FROM mp_rows WHERE id=$1', [parseInt(it.id, 10) || 0])).rows[0]; if (!r) continue;
+    if (team === 'ib' && !regs.includes(r.region)) { errors.push('row of another region'); continue; }
+    const d = parse(r.data) || {}; const hist = parse(r.hist) || {}; let region = r.region, country = r.country, changed = false;
+    for (const [k, raw] of Object.entries(it.v || {})) {
+      if (!MPE.canEdit(admin ? 'ib' : team, k, admin)) { errors.push(`${(MPE.BY[k] || {}).h || k}: not your column`); continue; }
+      const c = MPE.BY[k]; let v = typeof raw === 'string' ? raw.trim() : raw === null || raw === undefined ? '' : String(raw);
+      if (c.t === 'num') { if (v !== '' && MPE.n(v) === null) { errors.push(`${c.h}: numbers only`); continue; } v = v === '' ? '' : MPE.n(v); }
+      else if (c.t === 'date') { if (v !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(v)) { errors.push(`${c.h}: choose a date`); continue; } }
+      else if (c.t === 'cf') { if (!MPE.CF.includes(v)) continue; }
+      else if (c.t === 'inco') { if (v !== '' && !MPE.INCO.includes(v)) continue; }
+      else if (c.t === 'country') {
+        const key = Object.keys(st.countries || {}).find(x => wnorm(x) === wnorm(v)); if (!key) { errors.push('Country: choose from the list'); continue; }
+        if (team === 'ib' && !regs.includes(st.countries[key])) { errors.push('Country: only your own regions'); continue; }
+        v = key; region = st.countries[key]; country = key; d.region = region; d.cls = (st.classes || {})[key] || '';
+      } else if (c.t === 'generic') {
+        const g = genBy.get(String(v).toLowerCase()); if (v !== '' && !g) { errors.push('Generic Name: choose from the list'); continue; }
+        if (g) { v = g[0]; d.pack = g[1]; d.container = g[2]; d.unit = g[3]; } else { d.pack = d.container = d.unit = ''; }
+      } else v = str(v, c.t === 'long' ? 2000 : 300);
+      if (c.t === 'date' && d[k] && d[k] !== v) hist[k] = [...(hist[k] || []), d[k]].slice(-10); // keep the earlier date, shown struck out
+      if (d[k] !== v) { d[k] = v; changed = true; }
+    }
+    if (!changed) continue;
+    await q('UPDATE mp_rows SET data=$1, hist=$2, region=$3, country=$4, updated_by=$5, updated_at=NOW() WHERE id=$6', [JSON.stringify(d), JSON.stringify(hist), region, country, req.user.login_id, r.id]);
+    saved++;
+  }
+  res.json({ ok: true, saved, errors: [...new Set(errors)].slice(0, 5) });
+}));
+app.delete('/api/mp/rows/:id', auth, wrap(async (req, res) => {
+  if (!isAdmin(req.user)) return bad(res, 'Only an admin can delete rows', 403);
+  await q('DELETE FROM mp_rows WHERE id=$1', [parseInt(req.params.id, 10) || 0]); res.json({ ok: true });
+}));
+app.get('/api/mp/months/:ym/xlsx', auth, wrap(async (req, res) => {
+  const m = (await q('SELECT * FROM mp_months WHERE ym=$1', [req.params.ym])).rows[0]; if (!m) return bad(res, 'Month not found', 404);
+  let rows = (await mpRowsFor(req.user, m.ym)).map(mpRowOut);
+  const reg = String(req.query.region || ''), cty = String(req.query.country || '');
+  if (reg && reg !== 'ALL') rows = rows.filter(r => r.region === reg); if (cty && cty !== 'ALL') rows = rows.filter(r => r.country === cty);
+  const ExcelJS = require('exceljs');
+  const wb = await MPE.toXlsx(ExcelJS, { ym: m.ym, fx: +m.fx }, rows, { regionOrder: (await getSettings()).regions });
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="Monthly_Plan_${MPE.ymLabel(m.ym).replace(' ', '_')}${reg && reg !== 'ALL' ? '_' + reg.replace(/[^A-Za-z0-9]+/g, '_') : ''}.xlsx"`);
+  await wb.xlsx.write(res); res.end();
+}));
+// admin: replace the generic names master from an Excel file (sheet with Generic Name, Mfg_Unit, Pack Size, Container)
+app.post('/api/mp/generics', auth, express.raw({ type: () => true, limit: '20mb' }), wrap(async (req, res) => {
+  if (!isAdmin(req.user)) return bad(res, 'Only an admin can update the master', 403);
+  const ExcelJS = require('exceljs'); const wb = new ExcelJS.Workbook();
+  try { await wb.xlsx.load(req.body); } catch (e) { return bad(res, 'Could not read the file – please upload an Excel .xlsx file'); }
+  let out = null;
+  wb.eachSheet(ws => { if (out) return; const h = (ws.getRow(1).values || []).map(x => String(x || '').trim().toLowerCase());
+    const ci = { name: h.indexOf('generic name'), unit: h.findIndex(x => /mfg/.test(x)), pack: h.findIndex(x => /pack size/.test(x)), cont: h.indexOf('container') };
+    if (ci.name < 1) return; const list = []; const seen = new Set();
+    ws.eachRow((row, i) => { if (i === 1) return; const g = c => (c > 0 ? String(wsCell(row.getCell(c).value) || '').replace(/_x000D_|\s+/g, ' ').trim() : '');
+      const nm = g(ci.name); if (!nm || seen.has(nm.toLowerCase())) return; seen.add(nm.toLowerCase()); list.push([nm, g(ci.pack), g(ci.cont), g(ci.unit)]); });
+    if (list.length) out = list; });
+  if (!out) return bad(res, 'No sheet with a "Generic Name" column was found');
+  await q("INSERT INTO app_kv(k,v) VALUES('mp_generics',$1) ON CONFLICT (k) DO UPDATE SET v=EXCLUDED.v", [JSON.stringify(out)]); MP_GEN = out;
+  res.json({ ok: true, count: out.length });
+}));
+
 // Phone / desktop app install files (manifest, service worker, icons) – found wherever they were uploaded.
-const APP_FILES = { '/fieldwork-engine.js': 'text/javascript', '/pa-engine.js': 'text/javascript', '/worksheet-engine.js': 'text/javascript', '/manifest.webmanifest': 'application/manifest+json', '/sw.js': 'text/javascript', '/icon-192.png': 'image/png', '/icon-512.png': 'image/png', '/icon-maskable-512.png': 'image/png', '/apple-touch-icon.png': 'image/png' };
+const APP_FILES = { '/mp-engine.js': 'text/javascript', '/fieldwork-engine.js': 'text/javascript', '/pa-engine.js': 'text/javascript', '/worksheet-engine.js': 'text/javascript', '/manifest.webmanifest': 'application/manifest+json', '/sw.js': 'text/javascript', '/icon-192.png': 'image/png', '/icon-512.png': 'image/png', '/icon-maskable-512.png': 'image/png', '/apple-touch-icon.png': 'image/png' };
 for (const [route, type] of Object.entries(APP_FILES)) {
   const file = findFile(route.slice(1));
   if (!file) { console.error(route.slice(1) + ' not found – upload it inside the public folder to enable "Install app".'); continue; }
@@ -1726,4 +1892,6 @@ app.use((err, req, res, next) => {
   app.listen(PORT, () => console.log(`Aculife-IB Portal running on port ${PORT}`));
   setTimeout(() => remindersTick().catch(e => console.warn('Reminders:', e.message)), 30000);
   setInterval(() => remindersTick().catch(e => console.warn('Reminders:', e.message)), 60000);
+  setTimeout(() => mpTick().catch(e => console.warn('Monthly Planner:', e.message)), 20000);
+  setInterval(() => mpTick().catch(e => console.warn('Monthly Planner:', e.message)), 5 * 60000);
 })().catch(e => { console.error('Startup failed:', e); process.exit(1); });
