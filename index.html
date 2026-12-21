@@ -162,9 +162,11 @@ label.f textarea{min-height:90px;resize:vertical;line-height:1.5}
 @media(max-width:800px){.d2{grid-template-columns:1fr}.dt{grid-template-columns:1fr}.dl{flex-direction:column;gap:3px}.dl-a{flex-wrap:wrap}.dl-t{white-space:normal}.dks{grid-template-columns:1fr 1fr;gap:8px}.dk{padding:10px;gap:8px}.dk .ic{width:34px;height:34px;font-size:19px}.dk .n{font-size:21px}.dsec-h{flex-wrap:wrap}}
 .mptabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;align-items:center}.mptab{border:1px solid #d6dee6;background:#fff;border-radius:99px;padding:6px 12px;font-weight:600;color:var(--navy2);cursor:pointer;font-size:13px}
 .mptab.on{background:var(--navy);color:#fff;border-color:var(--navy)}.mptab .cnt{background:rgba(0,0,0,.08);border-radius:99px;padding:0 7px;font-size:11px;margin-left:2px}.mptab.on .cnt{background:rgba(255,255,255,.2)}
-.mpg table{border-collapse:separate;border-spacing:0;width:max-content;min-width:100%}.mpg th{font-size:11.5px;line-height:1.25;vertical-align:bottom;white-space:normal;min-width:70px;position:sticky;top:0;z-index:3}
+.mpg table{border-collapse:separate;border-spacing:0;width:auto;min-width:100%}.mpg th{font-size:11.5px;line-height:1.25;vertical-align:bottom;white-space:normal;min-width:70px;position:sticky;top:0;z-index:3}
 .mpg td{vertical-align:top;padding:3px 4px;border-bottom:1px solid #eef1f4}.mpg td input,.mpg td select,.mpg td textarea{font-size:12.5px;padding:3px 5px;border:1px solid #dbe2e9;border-radius:5px;width:100%;min-width:90px;box-sizing:border-box}
-.mpg td input[type=date]{min-width:128px}.mpg td.num{text-align:right;white-space:nowrap}.mpg td.mpc{background:#f6f9fb;font-weight:600}
+.mpg td input[type=date]{min-width:128px}
+.mpg td input:not([type=date]),.mpg td select{width:0}/* size each box by its min-width, not the browser's default 20 characters */.mpg td.num{text-align:right;white-space:nowrap}.mpg td.mpc{background:#f6f9fb;font-weight:600}
+.mpdr td:first-child{box-shadow:inset 4px 0 0 #e0a800}.mpbd{display:inline-block;font-size:10px;padding:0 5px;border-radius:8px;background:#fff1c2;color:#7a5a00;margin-left:3px}
 .mph{font-size:10.5px;color:#8c8c8c;line-height:1.2;margin-bottom:2px}.mph s{margin-right:4px}
 .mpg tr.mpt1 td{background:#f2f2f2!important;font-weight:700}.mpg tr.mpt2 td{background:#fff2cc!important;font-weight:700}.mpg tr.mpt3 td{background:#d9e1f2!important;font-weight:800}
 .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--navy);color:#fff;padding:10px 18px;border-radius:8px;z-index:99;font-weight:500;box-shadow:0 6px 20px rgba(0,0,0,.2)}
@@ -240,7 +242,7 @@ const ALLMODS=()=>MODULES.map(m=>m.id);
 function me(){
  const u=S.user;if(!u)return null;
  const admin=u.role==='admin'||u.role==='super';
- if(['ppc','finance','logistics'].includes(u.role))return {id:u.loginId,label:u.name||u.loginId,role:'Team',team:u.role,regions:u.regions||[],modules:['monthly-planner'],manage:false};
+ if(['ppc','finance','impexp','logistics'].includes(u.role))return {id:u.loginId,label:u.name||u.loginId,role:'Team',team:u.role,regions:u.regions||[],modules:['monthly-planner'],manage:false};
  if(u.role==='stericon')return {id:u.loginId,label:u.name||u.loginId,role:'Stericon',regions:u.regions||[],modules:['approval-notes','priority-sheet','sales-data'],manage:false,steri:true};
  return {id:u.loginId,label:u.name||u.loginId,role:admin?'Admin':'Region',regions:u.regions||[],modules:!admin&&Array.isArray(u.modules)&&u.modules.length?ALLMODS().filter(x=>u.modules.includes(x)):ALLMODS(),manage:u.role==='super'};
 }
@@ -369,12 +371,13 @@ function render(){
 }
 
 /* ---------- Monthly Planner ---------- */
-let MPV={meta:null,ym:null,month:null,dirty:{},f:{region:'ALL',country:'ALL',q:''},view:null,frz:3,pos:null,focus:null};
-const MP_VIEWS={all:'All columns',ib:'IB team · A–AB',ppc:'PPC · AC–AF',finance:'Finance · AG',logistics:'Logistics · AH–AO'};
-const MP_TEAMCLR={ib:'#ddebf7',ppc:'#e2efda',finance:'#fff2cc',logistics:'#fce4d6'};
+let MPV={meta:null,ym:null,month:null,dirty:{},f:{region:'ALL',country:'ALL',q:''},view:null,frz:6,pos:null,focus:null};
+const MP_VIEWS={all:'All columns',ib:'IB team · A–AB',ppc:'PPC · AC–AF',finance:'Finance · AG',impexp:'Imp-Exp · AH–AJ',logistics:'Logistics · AK–AO'};
+const MP_TEAMCLR={ib:'#ddebf7',ppc:'#e2efda',finance:'#fff2cc',impexp:'#e4dfec',logistics:'#fce4d6'};
+const MP_RANGE={ppc:'AC–AF',finance:'AG',impexp:'AH–AJ',logistics:'AK–AO'};
 async function mpView(v,m){
  if(!window.MPE){v.innerHTML='<div class="card">Monthly Planner files are missing on the server – upload mp-engine.js.</div>';return;}
- if(!MPV.meta||MPV.who!==m.id){MPV={meta:null,ym:null,month:null,dirty:{},f:{region:'ALL',country:'ALL',q:''},view:null,frz:3,pos:null,who:m.id};
+ if(!MPV.meta||MPV.who!==m.id){MPV={meta:null,ym:null,month:null,dirty:{},f:{region:'ALL',country:'ALL',q:''},view:null,frz:6,pos:null,who:m.id};
   v.innerHTML='<div class="card muted">Loading the Monthly Planner…</div>';
   try{MPV.meta=await api('GET','/api/mp/meta');}catch(e){v.innerHTML=`<div class="card">${esc(e.message)}</div>`;return;}
   if(S.route==='monthly-planner')render();return;}
@@ -383,7 +386,7 @@ async function mpView(v,m){
  if(!MPV.ym||!months.some(x=>x.ym===MPV.ym))MPV.ym=M.current;
  if(!MPV.view)MPV.view=admin||team==='ib'?'all':team;
  if(!MPV.month||MPV.month.ym!==MPV.ym){v.innerHTML=`<div class="card muted">Opening ${esc(MPE.ymLabel(MPV.ym))}…</div>`;
-  try{MPV.month=await api('GET','/api/mp/months/'+MPV.ym);MPV.dirty={};}catch(e){v.innerHTML=`<div class="card">${esc(e.message)}</div>`;return;}
+  try{MPV.month=await api('GET','/api/mp/months/'+MPV.ym+(admin&&MPV.drafts?'?drafts=1':''));MPV.dirty={};}catch(e){v.innerHTML=`<div class="card">${esc(e.message)}</div>`;return;}
   if(S.route==='monthly-planner')render();return;}
  const MO=MPV.month,fx=MO.fx;
  const gen=new Map(M.generics.map(g=>[String(g[0]).toLowerCase(),g]));
@@ -400,13 +403,18 @@ async function mpView(v,m){
  const q=MPV.f.q.toLowerCase();
  const shown=rowsNow.filter(r=>(MPV.f.region==='ALL'||r.region===MPV.f.region)&&(MPV.f.country==='ALL'||r.country===MPV.f.country)&&(!q||Object.values(r.d).some(x=>String(x).toLowerCase().includes(q))));
  const G=MPE.grouped(shown,fx,S.settings.regions);
+ // Country, Partner, Generic, Pack size, FI No. and Quantity come first and stay in view while scrolling right
  const idCols=['bdm','region','country','cls','partner','generic','pack','container','unit'];
- const cols=MPE.COLS.filter(c=>MPV.view==='all'||idCols.includes(c.k)||c.team===MPV.view);
- const editable=(r,c)=>MPE.canEdit(admin?'ib':team,c.k,admin)&&(team!=='ib'||canWrite(r.region));
+ const inView=MPE.COLS.filter(c=>MPV.view==='all'||idCols.includes(c.k)||MPE.PINNED.includes(c.k)||c.team===MPV.view||(MPV.view==='ib'&&MO.ibAll&&false));
+ const cols=[...MPE.PINNED.map(k=>MPE.BY[k]),...inView.filter(c=>!MPE.PINNED.includes(c.k))];
+ const editable=(r,c)=>MPE.canEdit(admin?'ib':team,c.k,admin,MO.ibAll)&&(team!=='ib'||canWrite(r.region));
  const nd=Object.keys(MPV.dirty).length;
+ const draftIds=shown.filter(r=>r.status==='draft').map(r=>r.id),nDraft=draftIds.length;
  const dd=MPE.ddmmyy;
  const fmtN=(x,k)=>x===null||x===undefined||x===''?'':Number(x).toLocaleString('en-IN',{maximumFractionDigits:k==='qty'?0:2,minimumFractionDigits:k==='qty'?0:2});
- const histHtml=(r,k)=>{const h=(r.hist&&r.hist[k])||[];return h.length?`<div class="mph">${h.map(x=>`<s>${esc(dd(x))}</s>`).join(' ')}</div>`:'';};
+ // earlier dates / comments, struck out (comments: the last 3 shown, all kept in the Excel download)
+ const histHtml=(r,k)=>{const h=(r.hist&&r.hist[k])||[];if(!h.length)return '';const isD=MPE.BY[k].t==='date';const show=isD?h:h.slice(-3);
+  return `<div class="mph" ${isD?'':'style="white-space:pre-wrap;max-width:260px"'} title="${esc(h.map(x=>isD?dd(x):x).join('\n'))}">${h.length>show.length?`<span>+${h.length-show.length} earlier · </span>`:''}${show.map(x=>`<s>${esc(isD?dd(x):x)}</s>`).join(isD?' ':'<br>')}</div>`;};
  const cell=(r,c,ri)=>{
   const d=r.d,key=r.id+':'+c.k,dirty=key in MPV.dirty,x=d[c.k]===undefined||d[c.k]===null?'':d[c.k];
   const bg=dirty?'#fff4d6':'';
@@ -415,22 +423,24 @@ async function mpView(v,m){
   if(!editable(r,c)){
    if(c.t==='date')return `<td class="small">${histHtml(r,c.k)}${esc(dd(x))}</td>`;
    if(c.t==='num')return `<td class="num">${fmtN(x,c.k)}</td>`;
-   return `<td class="small" style="${c.t==='long'?'min-width:200px;white-space:pre-wrap':''}">${esc(x)}</td>`;}
+   if(MPE.HIST.includes(c.k))return `<td class="small" style="min-width:160px;white-space:pre-wrap">${histHtml(r,c.k)}${esc(x)}</td>`;
+   return `<td class="small" style="${c.t==='long'?'min-width:200px;white-space:pre-wrap':c.t==='generic'?'min-width:260px;max-width:300px;font-size:11px;line-height:1.25':''}">${esc(x)}</td>`;}
   const a=`data-mp="${key}"`;const sb=bg?'background:'+bg+';':'';
   if(c.t==='date')return `<td>${histHtml(r,c.k)}<input type="date" ${a} style="${sb}" value="${esc(x)}"></td>`;
   if(c.t==='num')return `<td><input ${a} inputmode="decimal" class="mpn" value="${esc(x)}" style="${sb}width:96px;text-align:right"></td>`;
   if(c.t==='cf')return `<td><select ${a} style="${sb}">${MPE.CF.map(o=>`<option ${o===x?'selected':''} value="${o}">${o||'—'}</option>`).join('')}</select></td>`;
   if(c.t==='inco')return `<td><select ${a} style="${sb}"><option value="">—</option>${MPE.INCO.map(o=>`<option ${o===x?'selected':''}>${o}</option>`).join('')}</select></td>`;
-  if(c.t==='country')return `<td><select ${a} style="${sb}min-width:130px">${(ctyOk.some(y=>y[0]===x)?ctyOk:[[x,r.region,''],...ctyOk]).map(([cn,rg])=>`<option ${cn===x?'selected':''} value="${esc(cn)}">${esc(cn)}</option>`).join('')}</select></td>`;
-  if(c.t==='generic')return `<td><input list="mpGenL" ${a} value="${esc(x)}" style="${sb}min-width:380px" placeholder="type to search…"></td>`;
-  if(c.t==='long')return `<td><textarea rows="1" ${a} style="${sb}min-width:220px">${esc(x)}</textarea></td>`;
-  return `<td><input ${a} value="${esc(x)}" style="${sb}min-width:${c.k==='partner'?190:c.k==='bdm'?110:120}px"></td>`;};
+  if(c.t==='country')return `<td><select ${a} style="${sb}min-width:115px">${(ctyOk.some(y=>y[0]===x)?ctyOk:[[x,r.region,''],...ctyOk]).map(([cn,rg])=>`<option ${cn===x?'selected':''} value="${esc(cn)}">${esc(cn)}</option>`).join('')}</select></td>`;
+  if(c.t==='generic')return `<td><textarea ${a} class="mpgen" rows="2" title="${esc(x)}" style="${sb}width:290px;min-width:290px;font-size:11px;line-height:1.25;resize:none" placeholder="type to search…" spellcheck="false">${esc(x)}</textarea></td>`;
+  if(c.t==='long')return `<td>${histHtml(r,c.k)}<textarea rows="1" ${a} style="${sb}min-width:220px">${esc(x)}</textarea></td>`;
+  if(MPE.HIST.includes(c.k))return `<td>${histHtml(r,c.k)}<input ${a} value="${esc(x)}" style="${sb}min-width:140px"></td>`;
+  return `<td><input ${a} value="${esc(x)}" style="${sb}min-width:${c.k==='partner'?150:c.k==='fiNo'?85:c.k==='bdm'?110:120}px"></td>`;};
  const totRow=(t,gi)=>{const cls=t.kind==='country'?'mpt1':t.kind==='region'?'mpt2':'mpt3';const label=t.kind==='country'?`${t.country} – Total`:t.kind==='region'?`${t.region} – Region total`:'GRAND TOTAL';
-  return `<tr class="${cls}"><td></td>${cols.map((c,ci)=>MPE.SUMS.includes(c.k)?`<td class="num" data-mpt="${gi}:${c.k}">${fmtN(t.sums[c.k],c.k)}</td>`:ci===0?`<td colspan="1" style="white-space:nowrap">${esc(label)} <span class="muted small">(${t.count})</span></td>`:'<td></td>').join('')}</tr>`;};
+  return `<tr class="${cls}"><td></td>${cols.map((c,ci)=>MPE.SUMS.includes(c.k)?`<td class="num" data-mpt="${gi}:${c.k}">${fmtN(t.sums[c.k],c.k)}</td>`:ci===0?`<td colspan="1" style="white-space:normal;min-width:120px">${esc(label)} <span class="muted small">(${t.count})</span></td>`:'<td></td>').join('')}</tr>`;};
  let rn=0;
- const body=G.map((t,gi)=>t.kind==='row'?`<tr data-mprow="${t.row.id}"><td class="small muted" style="white-space:nowrap">${++rn}${t.row.carried?` <span title="Carried forward from ${esc(MPE.ymLabel(t.row.carried))}" style="color:#2e6da4">↪</span>`:''}${admin?` <button class="btn sm" data-mpdel="${t.row.id}" title="Delete row (admin only)" style="padding:0 5px">✕</button>`:''}</td>${cols.map(c=>cell(t.row,c)).join('')}</tr>`:totRow(t,gi)).join('');
+ const body=G.map((t,gi)=>t.kind==='row'?`<tr data-mprow="${t.row.id}" ${t.row.status==='draft'?'class="mpdr"':''}><td class="small muted" style="white-space:nowrap">${++rn}${t.row.status==='draft'?`<span class="mpbd" title="Saved – not yet submitted to admin">Draft</span>`:''}${t.row.carried?` <span title="Carried forward from ${esc(MPE.ymLabel(t.row.carried))}" style="color:#2e6da4">↪</span>`:''}${admin?` <button class="btn sm" data-mpdel="${t.row.id}" title="Delete row (admin only)" style="padding:0 5px">✕</button>`:''}</td>${cols.map(c=>cell(t.row,c)).join('')}</tr>`:totRow(t,gi)).join('');
  const canAdd=admin||(team==='ib'&&ctyOk.length);
- v.innerHTML=`<div class="mptabs">${months.slice(-8).map(x=>`<button class="mptab ${x.ym===MPV.ym?'on':''}" data-mpm="${x.ym}">${esc(MPE.ymLabel(x.ym))}${x.ym===M.current?' <span class="small">(this month)</span>':''} <span class="cnt">${x.rows}</span></button>`).join('')}
+ v.innerHTML=`<div class="mptabs">${months.slice(-8).map(x=>`<button class="mptab ${x.ym===MPV.ym?'on':''}" data-mpm="${x.ym}">${esc(MPE.ymLabel(x.ym))}${x.ym===M.current?' <span class="small">(this month)</span>':''} <span class="cnt">${x.rows}</span>${x.drafts?` <span class="mpbd" title="Rows saved but not yet submitted">${x.drafts} draft</span>`:''}</button>`).join('')}
    ${admin?`<button class="btn sm" id="mpNewM" title="Open another month">＋ Month</button>`:''}</div>
  <div class="card" style="padding:10px 12px">
   <div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">
@@ -438,22 +448,25 @@ async function mpView(v,m){
    <label class="f">Country<select id="mpC"><option value="ALL">All countries</option>${ctys.map(x=>`<option ${x===MPV.f.country?'selected':''}>${esc(x)}</option>`).join('')}</select></label>
    <label class="f">Search<input id="mpQ" value="${esc(MPV.f.q)}" placeholder="partner, product, BDM…" style="width:170px"></label>
    <label class="f">Columns<select id="mpV">${Object.entries(MP_VIEWS).map(([k,l])=>`<option value="${k}" ${k===MPV.view?'selected':''}>${l}</option>`).join('')}</select></label>
-   <label class="f">Freeze<select id="mpF">${[[0,'None'],[3,'A–C'],[6,'A–F'],[9,'A–I']].map(([k,l])=>`<option value="${k}" ${+k===+MPV.frz?'selected':''}>${l}</option>`).join('')}</select></label>
+   ${zoomSel('mpZ')}
+   <label class="f">Freeze<select id="mpF">${[[0,'None'],[6,'Country to Quantity']].map(([k,l])=>`<option value="${k}" ${+k===+MPV.frz?'selected':''}>${l}</option>`).join('')}</select></label>
    <span class="sp"></span>
    ${admin?`<label class="f" title="Exchange rate used for Plan (INR) – cell V1">Rate INR/US$<span style="display:flex;gap:4px"><input id="mpFx" value="${fx}" style="width:64px"><button class="btn sm" id="mpFxS">Set</button></span></label>`:`<span class="small muted" title="Plan (INR) = Plan (USD) × rate">Rate ${fx} INR/US$</span>`}
+   ${admin?`<label class="small" style="display:flex;gap:5px;align-items:center;max-width:170px" title="When ticked, the IB team can fill PPC, Finance, Imp-Exp and Logistics columns too in this month"><input type="checkbox" id="mpIbAll" ${MO.ibAll?'checked':''}> IB team fills all columns this month</label>`:''}
    ${canAdd?`<button class="btn sm" id="mpAdd">＋ Add rows</button>`:''}
    <button class="btn sm" id="mpX">⬇ Excel</button>
-   <button class="btn p sm" id="mpS" ${nd?'':'disabled'}>💾 Save${nd?` (${nd})`:''}</button>
+   ${admin?`<label class="small" style="display:flex;gap:5px;align-items:center" title="Rows the IB team has saved but not yet submitted"><input type="checkbox" id="mpDr" ${MPV.drafts?'checked':''}> Show drafts${(months.find(x=>x.ym===MPV.ym)||{}).drafts?` (${months.find(x=>x.ym===MPV.ym).drafts})`:''}</label>`:''}
+   <button class="btn sm" id="mpS" ${nd?'':'disabled'} title="Save – stays with you until you submit">💾 Save${nd?` (${nd})`:''}</button>
+   ${team==='ib'?`<button class="btn p sm" id="mpSub" ${nDraft||nd?'':'disabled'} title="Send your saved rows to admin and the PPC, Finance, Imp-Exp and Logistics teams">📤 Submit${nDraft?` (${nDraft})`:''}</button>`:''}
   </div>
-  <div class="small muted" style="margin-top:6px">${team==='ib'?'You fill columns A–AB for your regions and can add rows (only an admin can delete).':admin?'Admin: every column, add and delete rows.':`You fill the ${esc(MPE.TEAMS[team])} columns${team==='ppc'?' AC–AF':team==='finance'?' AG':' AH–AO'} for every region.`} Changed dates keep the earlier date <s>struck out</s>. Rows with <b>CF = Yes</b> move to next month on the 1st.${admin?` <a href="#" id="mpCarry">Move CF rows to ${esc(MPE.ymLabel(MPE.ymNext(MPV.ym)))} now</a> · <a href="#" id="mpGenUp">Update Generic Names master</a>`:''}</div>
+  <div class="small muted" style="margin-top:6px">${team==='ib'?(MO.ibAll?`<b>In ${esc(MPE.ymLabel(MPV.ym))} you fill every column</b> for your regions and can add rows (only an admin can delete).`:'You fill columns A–AB for your regions and can add rows (only an admin can delete).')+' <b>Save</b> keeps rows with you (marked <span class="mpbd">Draft</span>); <b>Submit</b> sends them to admin and the other teams. After submitting you can keep updating.':admin?'Admin: every column, add and delete rows.':`You fill the ${esc(MPE.TEAMS[team])} columns ${MP_RANGE[team]} for every region.`} Every update keeps the earlier date or comment <s>struck out</s>. Saving <b>CF = Yes</b> keeps the row here and copies it into next month at once.${admin?` <a href="#" id="mpCarry">Copy CF rows to ${esc(MPE.ymLabel(MPE.ymNext(MPV.ym)))} now</a> · <a href="#" id="mpGenUp">Update Generic Names master</a>`:''}</div>
  </div>
- <datalist id="mpGenL">${M.generics.map(g=>`<option value="${esc(g[0])}">`).join('')}</datalist>
- ${G.length?`<div class="tbl mpg" id="mpTbl" style="max-height:68vh"><table><thead><tr><th>#</th>${cols.map(c=>`<th style="background:${MP_TEAMCLR[c.team]};color:#1f2d3d" title="Column ${c.L} · ${esc(MPE.TEAMS[c.team])}"><span class="muted small">${c.L}</span><br>${esc(MPE.headerOf(c,MPV.ym,fx))}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>`
+ ${G.length?`<div class="tbl mpg" id="mpTbl" style="max-height:72vh"><table style="zoom:${gridZoom()}"><thead><tr><th>#</th>${cols.map(c=>`<th style="background:${MP_TEAMCLR[c.team]};color:#1f2d3d" title="${esc(MPE.TEAMS[c.team])}">${esc(MPE.headerOf(c,MPV.ym,fx))}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>`
   :`<div class="card muted" style="padding:28px;text-align:center">No rows in ${esc(MPE.ymLabel(MPV.ym))} yet.${canAdd?' Click <b>＋ Add rows</b> to start the plan.':''}</div>`}`;
  // freeze first columns (# + chosen columns)
  const t=v.querySelector('#mpTbl');
  if(t){const fz=Math.min(+MPV.frz,cols.length);requestAnimationFrame(()=>{const tr=t.querySelector('thead tr');if(!tr)return;let left=0;const lefts=[];for(let i=0;i<=fz;i++){lefts.push(left);left+=tr.children[i].offsetWidth;}
-   t.querySelectorAll('tr').forEach(row=>{for(let i=0;i<=fz&&i<row.children.length;i++){const el=row.children[i];el.style.position='sticky';el.style.left=lefts[i]+'px';el.style.zIndex=el.tagName==='TH'?4:2;if(!el.style.background&&el.tagName==='TD')el.style.background=row.className?'':'#fff';}});});
+   t.querySelectorAll('tr').forEach(row=>{for(let i=0;i<=fz&&i<row.children.length;i++){const el=row.children[i];el.style.position='sticky';el.style.left=lefts[i]+'px';el.style.zIndex=el.tagName==='TH'?4:2;if(!el.style.background&&el.tagName==='TD')el.style.background=/mpt\d/.test(row.className)?'':row.classList.contains('mpdr')?'#fffbea':'#fff';}});});
   if(MPV.pos){t.scrollTop=MPV.pos.t;t.scrollLeft=MPV.pos.l;}
   if(MPV.toRow){const tr=t.querySelector(`tr[data-mprow="${MPV.toRow}"]`);MPV.toRow=null;if(tr)t.scrollTop=tr.offsetTop-80;}
   t.onscroll=()=>{MPV.pos={t:t.scrollTop,l:t.scrollLeft};};
@@ -481,12 +494,23 @@ async function mpView(v,m){
    if(el.classList.contains('mpn'))el.style.outline=val!==''&&!/^-?[\d,]*\.?\d*$/.test(val.trim())?'2px solid var(--bad)':'';
    if(k==='country'){rer();return;}recalc();};
   el.oninput=upd;el.onchange=upd;});
- on('#mpS',b=>b.onclick=async()=>{const by={};for(const [key,val] of Object.entries(MPV.dirty)){const [id,k]=key.split(':');(by[id]=by[id]||{})[k]=val;}
+ // Save: changes stay with the user (drafts) – returns false if nothing could be saved
+ const saveNow=async quiet=>{if(!Object.keys(MPV.dirty).length)return true;const by={};for(const [key,val] of Object.entries(MPV.dirty)){const [id,k]=key.split(':');(by[id]=by[id]||{})[k]=val;}
   const bad=Object.entries(MPV.dirty).filter(([key,val])=>{const k=key.split(':')[1];return MPE.BY[k].t==='num'&&val!==''&&MPE.n(val)===null;});
-  if(bad.length){toast('Numbers only in '+[...new Set(bad.map(([key])=>MPE.BY[key.split(':')[1]].h))].join(', '),true);return;}
-  b.disabled=true;try{const j=await api('PUT','/api/mp/rows',{items:Object.entries(by).map(([id,vv])=>({id,v:vv}))});
-   toast(`Saved ${j.saved} row${j.saved===1?'':'s'}`+(j.errors&&j.errors.length?' · not saved: '+j.errors.join('; '):''),!!(j.errors&&j.errors.length));
-   MPV.month=null;MPV.dirty={};MPV.meta.months.forEach(x=>{});rer();}catch(e){toast(e.message,true);b.disabled=false;}});
+  if(bad.length){toast('Numbers only in '+[...new Set(bad.map(([key])=>MPE.BY[key.split(':')[1]].h))].join(', '),true);return false;}
+  const j=await api('PUT','/api/mp/rows',{items:Object.entries(by).map(([id,vv])=>({id,v:vv}))});
+  const er=j.errors&&j.errors.length;if(!quiet||er)toast(`Saved ${j.saved} row${j.saved===1?'':'s'}`+(er?' · not saved: '+j.errors.join('; '):''),!!er);
+  MPV.month=null;MPV.dirty={};return !er;};
+ on('#mpS',b=>b.onclick=async()=>{b.disabled=true;try{await saveNow();MPV.meta=await api('GET','/api/mp/meta');rer();}catch(e){toast(e.message,true);b.disabled=false;}});
+ // Submit: saves first, then sends the saved draft rows shown on screen to admin
+ on('#mpSub',b=>b.onclick=async()=>{const ids=draftIds.slice();
+  if(!ids.length&&!Object.keys(MPV.dirty).length)return;
+  if(!confirm(`Submit ${ids.length||'your'} row${ids.length===1?'':'s'} of ${MPE.ymLabel(MPV.ym)} to admin? You can still update them afterwards.`))return;
+  b.disabled=true;try{if(!(await saveNow(true))){b.disabled=false;return;}
+   const j=await api('POST',`/api/mp/months/${MPV.ym}/submit`,{ids});MPV.meta=await api('GET','/api/mp/meta');MPV.month=null;
+   toast(j.submitted?`${j.submitted} row${j.submitted===1?'':'s'} submitted to admin`:'Changes saved – nothing new to submit');rer();}catch(e){toast(e.message,true);b.disabled=false;}});
+ zoomOn(v.querySelector('#mpZ'),()=>{MPV.pos=null;rer();});
+ on('#mpDr',c=>c.onchange=()=>{MPV.drafts=c.checked;MPV.month=null;rer();});
  on('#mpX',b=>b.onclick=async()=>{b.disabled=true;try{const qs=new URLSearchParams({region:MPV.f.region,country:MPV.f.country});
    const r=await fetch(`/api/mp/months/${MPV.ym}/xlsx?`+qs,{credentials:'same-origin',cache:'no-store',headers:{'X-Requested-With':'aculife-ib'}});if(!r.ok)throw new Error('Download failed');
    const cd=r.headers.get('Content-Disposition')||'';saveBlob(await r.blob(),(cd.match(/filename="([^"]+)"/)||[])[1]||'Monthly_Plan.xlsx');}catch(e){toast(e.message,true);}b.disabled=false;});
@@ -502,19 +526,26 @@ async function mpView(v,m){
   el.querySelector('#maX').onclick=close;
   el.querySelector('#maOk').onclick=async()=>{const c=el.querySelector('#maC').value;if(!c){toast('Choose the country',true);return;}
    try{const j=await api('POST',`/api/mp/months/${MPV.ym}/rows`,{country:c,count:el.querySelector('#maN').value,bdm:el.querySelector('#maB').value});
-    MPV.month=null;MPV.toRow=j.ids[0];MPV.f.country='ALL';MPV.meta.months.forEach(x=>{if(x.ym===MPV.ym)x.rows+=j.ids.length;});close();toast(`${j.ids.length} row${j.ids.length>1?'s':''} added`);}catch(e){toast(e.message,true);}};});
+    MPV.month=null;MPV.toRow=j.ids[0];MPV.f.country='ALL';close();MPV.meta=await api('GET','/api/mp/meta');rer();toast(`${j.ids.length} row${j.ids.length>1?'s':''} added`);}catch(e){toast(e.message,true);}};});
  v.querySelectorAll('[data-mpdel]').forEach(b=>b.onclick=async()=>{if(!confirm('Delete this row from the plan? This cannot be undone.'))return;
   try{await api('DELETE','/api/mp/rows/'+b.dataset.mpdel);MPV.month=null;MPV.meta.months.forEach(x=>{if(x.ym===MPV.ym)x.rows--;});toast('Row deleted');rer();}catch(e){toast(e.message,true);}});
+ on('#mpIbAll',c=>c.onchange=async()=>{try{await api('PUT','/api/mp/months/'+MPV.ym,{ibAll:c.checked});MPV.month=null;toast(c.checked?`IB team can fill every column in ${MPE.ymLabel(MPV.ym)}`:`IB team back to columns A–AB in ${MPE.ymLabel(MPV.ym)}`);rer();}catch(e){toast(e.message,true);c.checked=!c.checked;}});
+ // Generic Name: searchable list showing the whole name
+ v.querySelectorAll('textarea.mpgen').forEach(inp=>genPicker(inp,M.generics,g=>{inp.value=g[0];inp.title=g[0];inp.dispatchEvent(new Event('input'));},{font:'12px',width:640,meta:g=>[g[1],g[3]].filter(Boolean).join(' · ')}));
  on('#mpFxS',b=>b.onclick=async()=>{try{await api('PUT','/api/mp/months/'+MPV.ym,{fx:v.querySelector('#mpFx').value});MPV.month=null;toast('Exchange rate saved');rer();}catch(e){toast(e.message,true);}});
  on('#mpNewM',b=>b.onclick=()=>{const {el,close}=modal(`<h3 style="margin-top:0">Open a month</h3><label class="f">Month<input type="month" id="nmY" value="${MPE.ymNext(months[months.length-1].ym)}"></label>
    <div class="row" style="margin-top:14px"><span class="sp"></span><button class="btn" id="nmX">Cancel</button><button class="btn p" id="nmOk">Open</button></div>`);
   el.querySelector('#nmX').onclick=close;el.querySelector('#nmOk').onclick=async()=>{const y=el.querySelector('#nmY').value;try{await api('POST','/api/mp/months',{ym:y});MPV.meta=await api('GET','/api/mp/meta');MPV.ym=y;MPV.month=null;close();}catch(e){toast(e.message,true);}};});
  on('#mpCarry',a=>a.onclick=async e=>{e.preventDefault();if(!confirm(`Copy every CF = Yes row of ${MPE.ymLabel(MPV.ym)} into ${MPE.ymLabel(MPE.ymNext(MPV.ym))}? Rows already copied are skipped.`))return;
-  try{const j=await api('POST',`/api/mp/months/${MPV.ym}/carry`);MPV.meta=await api('GET','/api/mp/meta');toast(`${j.carried} row${j.carried===1?'':'s'} moved to ${MPE.ymLabel(j.to)}`);rer();}catch(er){toast(er.message,true);}});
+  try{const j=await api('POST',`/api/mp/months/${MPV.ym}/carry`);MPV.meta=await api('GET','/api/mp/meta');toast(`${j.carried} row${j.carried===1?'':'s'} copied to ${MPE.ymLabel(j.to)}`);rer();}catch(er){toast(er.message,true);}});
  on('#mpGenUp',a=>a.onclick=e=>{e.preventDefault();const inp=document.createElement('input');inp.type='file';inp.accept='.xlsx';inp.onchange=async()=>{const f=inp.files[0];if(!f)return;
   try{const r=await fetch('/api/mp/generics',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/octet-stream','X-Requested-With':'aculife-ib'},body:f});const j=await r.json();if(!r.ok)throw new Error(j.error||'Upload failed');
    MPV.meta=await api('GET','/api/mp/meta');toast(`Generic Names master updated – ${j.count} products`);rer();}catch(er){toast(er.message,true);}};inp.click();});
 }
+// sheet zoom (Monthly Planner and Working Sheets) – opens at 80% so more cells fit, remembered per browser
+const gridZoom=()=>{try{const z=+localStorage.getItem('grid_zoom');return z>=0.5&&z<=1.2?z:0.8;}catch(_){return 0.8;}};
+const zoomSel=id=>`<label class="f">Zoom<select id="${id}">${[0.6,0.7,0.8,0.9,1].map(z=>`<option value="${z}" ${z===gridZoom()?'selected':''}>${Math.round(z*100)}%</option>`).join('')}</select></label>`;
+const zoomOn=(sel,rer)=>{if(sel)sel.onchange=()=>{try{localStorage.setItem('grid_zoom',sel.value);}catch(_){}rer();};};
 const wnormC=x=>String(x||'').toLowerCase().replace(/[^a-z0-9]/g,'');
 /* ---------- phone reminders ---------- */
 const isIOS=()=>/iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
@@ -635,7 +666,7 @@ function homeView(v,m){
  v.querySelectorAll('[data-pkind]').forEach(e=>e.onclick=()=>{PAV.kind=e.dataset.pkind;PAV.mode='list';location.hash='price-approval';});
  v.querySelectorAll('[data-task]').forEach(e=>e.onclick=()=>openTask(e.dataset.task));
  v.querySelectorAll('[data-mpgo]').forEach(e=>e.onclick=()=>{MPV.ym=e.dataset.mpgo;MPV.month=null;location.hash='monthly-planner';});
- if(has('monthly-planner')&&window.MPE&&(!MPV.meta||MPV.who!==m.id)&&!homeView.mpL){homeView.mpL=true;api('GET','/api/mp/meta').then(j=>{MPV={meta:j,ym:null,month:null,dirty:{},f:{region:'ALL',country:'ALL',q:''},view:null,frz:3,pos:null,who:m.id};homeView.mpL=false;if(S.route==='home')render();}).catch(()=>{homeView.mpL=false;});}
+ if(has('monthly-planner')&&window.MPE&&(!MPV.meta||MPV.who!==m.id)&&!homeView.mpL){homeView.mpL=true;api('GET','/api/mp/meta').then(j=>{MPV={meta:j,ym:null,month:null,dirty:{},f:{region:'ALL',country:'ALL',q:''},view:null,frz:6,pos:null,who:m.id};homeView.mpL=false;if(S.route==='home')render();}).catch(()=>{homeView.mpL=false;});}
  v.querySelectorAll('[data-wso]').forEach(e=>e.onclick=()=>{WSV.open=e.dataset.wso;WSV.sheet=null;location.hash='working-sheets';});
  if(has('working-sheets')&&!wsl&&WSV&&!WSV.loading){if(WSV.who!==m.id)WSV={who:m.id,list:null,open:null,sheet:null,f:{region:'ALL',country:'ALL',show:'all',q:''},cf:{},sort:null,dirty:{},lim:200,loading:false};wsLoadList().then(()=>{if(S.route==='home')render();});}
  const dd=$('#dDaily');if(dd)dd.onclick=dailyUpdate;
@@ -1622,6 +1653,7 @@ function wsSheetView(v,m){
   <label class="small">Country <select id="wsCty" class="btn sm">${['ALL',...countries].map(x=>`<option value="${esc(x)}" ${x===WSV.f.country?'selected':''}>${x==='ALL'?'All countries':esc(x)}</option>`).join('')}</select></label>
   <label class="small">Show <select id="wsShow" class="btn sm"><option value="all" ${WSV.f.show==='all'?'selected':''}>All rows</option><option value="pending" ${WSV.f.show==='pending'?'selected':''}>Pending only</option><option value="done" ${WSV.f.show==='done'?'selected':''}>Complete only</option></select></label>
   <input type="search" id="wsQ" class="btn sm" placeholder="Search…" value="${esc(WSV.f.q)}" style="min-width:150px;text-align:left">
+ <label class="small">🔍 <select id="wsZ" class="btn sm">${[0.6,0.7,0.8,0.9,1].map(z=>`<option value="${z}" ${z===gridZoom()?'selected':''}>${Math.round(z*100)}%</option>`).join('')}</select></label>
   <label class="small">❄ Freeze <select id="wsFrz" class="btn sm">${[0,1,2,3,4,5,6].map(n=>`<option value="${n}" ${n===frz?'selected':''}>${n?`first ${n} column${n>1?'s':''}`:'none'}</option>`).join('')}</select></label>
   <label class="small">Rows <select id="wsLim" class="btn sm">${lims.map(n=>`<option value="${n}" ${(n||1e9)===(WSV.lim>=1e9?1e9:WSV.lim)?'selected':''}>${n||'All'}</option>`).join('')}</select></label>
   ${cfKeys.length||WSV.sort?`<button class="btn sm d" id="wsClrF">✕ Clear column filters${cfKeys.length?` (${cfKeys.length})`:''}${WSV.sort?' & sort':''}</button>`:''}
@@ -1629,7 +1661,7 @@ function wsSheetView(v,m){
   <button class="btn sm" id="wsX">⬇ Excel</button>
   ${canEdit?`<button class="btn sm" id="wsAdd" title="Add a row at the end of the sheet if something is missing">＋ Add row</button><button class="btn p sm" id="wsSave" ${nd?'':'disabled'}>💾 Save changes${nd?` (${nd})`:''}</button>`:''}
  </div></div>
- <div class="tbl" data-ws="${esc(W.id)}" style="max-height:64vh"><table class="ws"><thead><tr><th>#</th>${regions.length>1?'<th>Region</th>':''}${cols.map((c,i)=>{const on=WSV.cf[i]&&WSV.cf[i].length!==undefined;const so=WSV.sort&&WSV.sort.i===i?(WSV.sort.dir>0?' ▲':' ▼'):'';return `<th data-ci="${i}" style="${c.e?'background:var(--teal);color:#fff':c.f?'background:#ebe6f5':''};white-space:nowrap" title="${c.e?'To be filled':c.f?'Calculated automatically':''}">${esc(c.n)}${c.e?' ✎':c.f?' ƒ':''}${so} <button class="wsfb" data-cf="${i}" title="Filter / sort this column" style="border:1px solid ${on?'#f39c12':'#c9d3dd'};background:${on?'#f39c12':'#fff'};color:${on?'#fff':'#41566b'};border-radius:4px;font-size:10px;padding:0 4px;margin-left:4px;cursor:pointer;line-height:16px">▾</button></th>`;}).join('')}<th>Updated</th></tr></thead><tbody>
+ <div class="tbl" data-ws="${esc(W.id)}" style="max-height:68vh"><table class="ws" style="zoom:${gridZoom()}"><thead><tr><th>#</th>${regions.length>1?'<th>Region</th>':''}${cols.map((c,i)=>{const on=WSV.cf[i]&&WSV.cf[i].length!==undefined;const so=WSV.sort&&WSV.sort.i===i?(WSV.sort.dir>0?' ▲':' ▼'):'';return `<th data-ci="${i}" style="${c.e?'background:var(--teal);color:#fff':c.f?'background:#ebe6f5':''};white-space:nowrap" title="${c.e?'To be filled':c.f?'Calculated automatically':''}">${esc(c.n)}${c.e?' ✎':c.f?' ƒ':''}${so} <button class="wsfb" data-cf="${i}" title="Filter / sort this column" style="border:1px solid ${on?'#f39c12':'#c9d3dd'};background:${on?'#f39c12':'#fff'};color:${on?'#fff':'#41566b'};border-radius:4px;font-size:10px;padding:0 4px;margin-left:4px;cursor:pointer;line-height:16px">▾</button></th>`;}).join('')}<th>Updated</th></tr></thead><tbody>
  ${rows.slice(0,WSV.lim).map((r,ix)=>isTot(r)?wsTotRow(r,ix):`<tr data-rid="${r.id}">${r.added?`<td class="small" style="background:#ddebf7;white-space:nowrap" title="Row added by ${esc(r.added)}">${ix+1} <b style="color:#2e6da4">＋</b>${canEdit&&(admin||r.added===m.id)?` <button class="btn sm" data-wdel="${r.id}" title="Remove this added row" style="padding:0 5px">✕</button>`:''}</td>`:`<td class="small muted">${ix+1}</td>`}${regions.length>1?`<td class="small">${esc(r.region)}</td>`:''}${cols.map((c,i)=>{const x=val(r,i);const dirty=(r.id+':'+i) in WSV.dirty;
    if((c.e||(r.added&&wsFree(r,i)))&&canEdit)return `<td style="padding:2px;background:${dirty?'#fff4d6':r.added?'#eef4fb':wsFilledV(x)?'#eef8f6':'#fff'}"><input data-wr="${r.id}" data-wi="${i}" ${wsDateCol(c.n)?'type="date"':''} value="${esc(x===undefined?'':String(x))}" style="width:100%;min-width:${wsDateCol(c.n)?130:150}px;border:1px solid ${wsFilledV(x)?'#cfe6e1':'#f0c36d'};border-radius:5px;padding:5px 6px;font:inherit;background:transparent"></td>`;
    if(c.f&&!c.e){const fx=wsRowC(cols,cols.map((_,j)=>val(r,j)),r)[i];const ft=(r.fx&&r.fx[i])||(typeof c.f==='string'?c.f:'');return `<td class="small" data-wf="${r.id}:${i}" style="background:#f6f4fb;text-align:right" title="${ft?'Formula: ='+esc(String(ft).replace(/\[\[(\d+)\]\]/g,(m,k)=>'col '+(+k+1))):'Calculated'}">${esc(wsShow(c,fx))}</td>`;}
@@ -1669,12 +1701,13 @@ function wsSheetView(v,m){
  $('#wsX').onclick=async()=>{if(Object.keys(WSV.dirty).length){toast('Save your changes first',true);return;}wsDownload(W.id,WSV.f.region,WSV.f.country==='—'?'ALL':WSV.f.country);};
  const more=$('#wsMore');if(more)more.onclick=()=>{WSV.lim+=200;rer();};
  $('#wsFrz').onchange=e=>{WSV.frz=+e.target.value;try{localStorage.setItem('ws_frz',String(WSV.frz));}catch(_){}rer();};
+ zoomOn($('#wsZ'),()=>rer());
  $('#wsLim').onchange=e=>{WSV.lim=+e.target.value||1e9;rer();};
  const cl=$('#wsClrF');if(cl)cl.onclick=()=>{WSV.cf={};WSV.sort=null;rerTop();};
  v.querySelectorAll('[data-cf]').forEach(b=>b.onclick=e=>{e.stopPropagation();wsColMenu(b,+b.dataset.cf,cols,base,passCF,disp,rerTop);});
  // freeze: header row is always fixed; first N columns (plus # and Region) stay visible when scrolling sideways
  requestAnimationFrame(()=>{const tb=v.querySelector('table.ws');if(!tb)return;const ths=[...tb.querySelectorAll('thead th')];const nFix=1+(regions.length>1?1:0)+frz;let left=0;const lefts=[];
-  for(let c=0;c<Math.min(nFix,ths.length);c++){lefts.push(left);left+=ths[c].getBoundingClientRect().width;}
+  for(let c=0;c<Math.min(nFix,ths.length);c++){lefts.push(left);left+=ths[c].offsetWidth;}
   tb.querySelectorAll('tr').forEach(tr=>{const cells=tr.children;for(let c=0;c<lefts.length&&c<cells.length;c++){const el=cells[c];el.style.position='sticky';el.style.left=lefts[c]+'px';el.style.zIndex=el.tagName==='TH'?4:(el.closest('tfoot')?5:2);
     if(el.tagName==='TD'&&!el.style.background)el.style.background='#fff';if(c===lefts.length-1)el.style.boxShadow='2px 0 0 #cfd8e3';}});
   tb.querySelectorAll('thead th').forEach(th=>{if(!th.style.zIndex)th.style.zIndex=3;});});
@@ -1772,7 +1805,7 @@ function paList(v){
 }
 function paBlankLine(){const l={};PAE.fieldsOf(PAV.kind).forEach(k=>l[k]='');return l;}
 // Searchable drop-down for generic names (opens on click, filters as you type – works in every browser)
-function genPicker(input,list,onPick){
+function genPicker(input,list,onPick,opt){opt=opt||{};
  let pop=null,items=[],hi=-1;
  const close=()=>{if(pop){pop.remove();pop=null;}};
  const pick=g=>{input.value=g[0];close();onPick(g);};
@@ -1780,12 +1813,12 @@ function genPicker(input,list,onPick){
   const words=input.value.toLowerCase().split(/\s+/).filter(Boolean);
   items=list.filter(g=>{const t=g[0].toLowerCase();return words.every(w=>t.includes(w));}).slice(0,150);
   if(!pop){pop=document.createElement('div');pop.className='gen-pop';
-   pop.style.cssText='position:fixed;z-index:80;background:#fff;border:1px solid #c9d3dd;border-radius:8px;box-shadow:0 10px 28px rgba(0,0,0,.18);max-height:320px;overflow:auto;font-size:13px';
+   pop.style.cssText='position:fixed;z-index:80;background:#fff;border:1px solid #c9d3dd;border-radius:8px;box-shadow:0 10px 28px rgba(0,0,0,.18);max-height:320px;overflow:auto;font-size:'+(opt.font||'13px');
    pop.addEventListener('mousedown',e=>e.preventDefault());document.body.appendChild(pop);}
-  const r=input.getBoundingClientRect();pop.style.left=r.left+'px';pop.style.width=Math.max(r.width,520)+'px';
+  const r=input.getBoundingClientRect();pop.style.left=r.left+'px';pop.style.width=Math.min(window.innerWidth-r.left-8,Math.max(r.width,opt.width||520))+'px';
   const below=window.innerHeight-r.bottom;if(below<240&&r.top>below){pop.style.top='';pop.style.bottom=(window.innerHeight-r.top+2)+'px';}else{pop.style.bottom='';pop.style.top=(r.bottom+2)+'px';}
   hi=items.length?0:-1;
-  pop.innerHTML=items.length?items.map((g,i)=>`<div data-i="${i}" style="padding:6px 10px;cursor:pointer;border-bottom:1px solid #f1f3f5;display:flex;gap:10px"><span style="flex:1">${esc(g[0])}</span><span style="color:#6b7785;white-space:nowrap">${esc(g[2]||'')}${g[1]?' · '+esc(g[1]):''}</span></div>`).join('')+(items.length===150?'<div style="padding:6px 10px;color:#6b7785">Type more letters to narrow the list…</div>':''):'<div style="padding:8px 10px;color:#6b7785">No generic name matches – check the spelling.</div>';
+  pop.innerHTML=items.length?items.map((g,i)=>`<div data-i="${i}" style="padding:6px 10px;cursor:pointer;border-bottom:1px solid #f1f3f5;display:flex;gap:10px"><span style="flex:1;white-space:normal">${esc(g[0])}</span><span style="color:#6b7785;white-space:nowrap">${esc(opt.meta?opt.meta(g):(g[2]||'')+(g[1]?' · '+g[1]:''))}</span></div>`).join('')+(items.length===150?'<div style="padding:6px 10px;color:#6b7785">Type more letters to narrow the list…</div>':''):'<div style="padding:8px 10px;color:#6b7785">No generic name matches – check the spelling.</div>';
   pop.querySelectorAll('[data-i]').forEach(el=>{el.onclick=()=>pick(items[+el.dataset.i]);el.onmouseenter=()=>{hi=+el.dataset.i;mark();};});mark();};
  const mark=()=>{if(!pop)return;pop.querySelectorAll('[data-i]').forEach(el=>el.style.background=+el.dataset.i===hi?'#e8f4f4':'');const el=pop.querySelector(`[data-i="${hi}"]`);if(el)el.scrollIntoView({block:'nearest'});};
  input.addEventListener('focus',render);input.addEventListener('click',render);input.addEventListener('input',render);
@@ -2113,19 +2146,19 @@ async function accessView(v){
    <label class="small" style="display:flex;gap:6px;align-items:flex-start;margin-top:10px;font-weight:400"><input type="checkbox" id="${id}-all" ${wsAll?'checked':''}><span><b>📑 Working Sheets – full sheet:</b> this login sees and fills <b>all regions' rows</b> (not only its own regions). Other pages still show only its own regions.</span></label>`;
  const modWire=(el,id)=>el.querySelectorAll('[data-mq]').forEach(a=>a.onclick=e=>{e.preventDefault();el.querySelectorAll(`#${id} input`).forEach(i=>{i.checked=a.dataset.mq==='all'||i.value===a.dataset.mq;});});
  const modsTicked=(el,id)=>[...el.querySelectorAll(`#${id} input:checked`)].map(x=>x.value);
- const roleLbl={ppc:'<span class="chip" style="background:#e2efda;color:#375623">PPC – Monthly Planner</span>',finance:'<span class="chip" style="background:#fff2cc;color:#7f6000">Finance – Monthly Planner</span>',logistics:'<span class="chip" style="background:#fce4d6;color:#843c0c">Logistics – Monthly Planner</span>',super:'<span class="chip" style="background:var(--navy);color:#fff">Super-admin – final approval</span>',admin:'<span class="chip teal">Admin – approves</span>',region:'Region user',stericon:'<span class="chip" style="background:#e8f6f3;color:#117a65">Stericon – sales, own notes & tasks</span>'};
+ const roleLbl={ppc:'<span class="chip" style="background:#e2efda;color:#375623">PPC – Monthly Planner</span>',finance:'<span class="chip" style="background:#fff2cc;color:#7f6000">Finance – Monthly Planner</span>',impexp:'<span class="chip" style="background:#e4dfec;color:#5b3f7a">Imp-Exp – Monthly Planner</span>',logistics:'<span class="chip" style="background:#fce4d6;color:#843c0c">Logistics – Monthly Planner</span>',super:'<span class="chip" style="background:var(--navy);color:#fff">Super-admin – final approval</span>',admin:'<span class="chip teal">Admin – approves</span>',region:'Region user',stericon:'<span class="chip" style="background:#e8f6f3;color:#117a65">Stericon – sales, own notes & tasks</span>'};
  v.innerHTML=`
  <div class="banner">Each region signs in with its own <b>Login ID and password</b> and sees and fills only its own region's data. <b>Admin</b> IDs see all regions and approve requests. Only the <b>super-admin</b> manages Login IDs and records the CEO's final approval.</div>
  <div class="card" style="margin-bottom:16px"><div class="row"><h2 style="margin:0;flex:1">Login IDs (${users.length})</h2>
   ${missing.length?`<button class="btn p" id="genAll">Create IDs for ${missing.length} region${missing.length>1?'s':''} without one</button>`:''}
   <button class="btn" id="addAcc">+ Add login ID</button></div>
   <div class="tbl" style="margin-top:14px"><table><thead><tr><th>Login ID</th><th>Name / user</th><th>Role</th><th>Region</th><th>Pages</th><th>Status</th><th title="Phones / computers with reminders turned on">🔔 Reminders</th><th>Created</th><th></th></tr></thead><tbody>
-  ${users.map(a=>`<tr data-uid="${a.id}"><td><b>${esc(a.loginId)}</b></td><td>${esc(a.name)}</td><td>${roleLbl[a.role]||esc(a.role)}</td><td>${a.role==='region'?(regsOf(a).length?esc(regsOf(a).join(', ')):'<span class="muted">— (full working sheet)</span>'):'All regions'}</td><td class="small">${a.role==='region'&&a.modules&&a.modules.length?a.modules.map(x=>{const M=MODULES.find(y=>y.id===x);return M?`<span class="chip" style="margin:1px">${M.ic} ${esc(M.name)}${x==='working-sheets'&&a.wsAll?' <b>(all regions)</b>':''}</span>`:'';}).join(''):a.role==='stericon'?'<span class="muted">Sales, Notes, Tasks</span>':['ppc','finance','logistics'].includes(a.role)?`<span class="chip" style="margin:1px">🗓️ Monthly Planner <b>(${{ppc:'AC–AF',finance:'AG',logistics:'AH–AO'}[a.role]})</b></span>`:`<span class="muted">All pages</span>${a.wsAll?'<br><span class="chip" style="margin:1px">📑 Working Sheets <b>(all regions)</b></span>':''}`}</td><td>${a.active===false?'<span class="st Rejected">Disabled</span>':'<span class="st Approved">Active</span>'}</td><td class="small">${a.devices?`🔔 ${a.devices} device${a.devices>1?'s':''}`:'<span class="muted">off</span>'}</td><td class="small muted">${a.createdAt?fmtD(String(a.createdAt).slice(0,10)):''}</td>
+  ${users.map(a=>`<tr data-uid="${a.id}"><td><b>${esc(a.loginId)}</b></td><td>${esc(a.name)}</td><td>${roleLbl[a.role]||esc(a.role)}</td><td>${a.role==='region'?(regsOf(a).length?esc(regsOf(a).join(', ')):'<span class="muted">— (full working sheet)</span>'):'All regions'}</td><td class="small">${a.role==='region'&&a.modules&&a.modules.length?a.modules.map(x=>{const M=MODULES.find(y=>y.id===x);return M?`<span class="chip" style="margin:1px">${M.ic} ${esc(M.name)}${x==='working-sheets'&&a.wsAll?' <b>(all regions)</b>':''}</span>`:'';}).join(''):a.role==='stericon'?'<span class="muted">Sales, Notes, Tasks</span>':['ppc','finance','impexp','logistics'].includes(a.role)?`<span class="chip" style="margin:1px">🗓️ Monthly Planner <b>(${MP_RANGE[a.role]})</b></span>`:`<span class="muted">All pages</span>${a.wsAll?'<br><span class="chip" style="margin:1px">📑 Working Sheets <b>(all regions)</b></span>':''}`}</td><td>${a.active===false?'<span class="st Rejected">Disabled</span>':'<span class="st Approved">Active</span>'}</td><td class="small">${a.devices?`🔔 ${a.devices} device${a.devices>1?'s':''}`:'<span class="muted">off</span>'}</td><td class="small muted">${a.createdAt?fmtD(String(a.createdAt).slice(0,10)):''}</td>
    <td style="white-space:nowrap">${a.role==='super'?'<span class="muted small">Use “Change password”</span>':`${a.role==='region'?'<button class="btn sm" data-regs>Regions</button> <button class="btn sm" data-mods>Pages</button> ':''}<button class="btn sm" data-reset>Reset password</button> <button class="btn sm" data-tog>${a.active===false?'Enable':'Disable'}</button> <button class="btn sm d" data-delacc>Delete</button>`}</td></tr>`).join('')}
   </tbody></table></div></div>
  <div class="card"><h2>Approval matrix</h2>
   <table style="max-width:760px"><tr><td style="padding:6px 0;width:200px"><b>Approval Note</b></td><td>Raised by Region user → Approved / Returned / Rejected by Admin → printed → CEO signs on paper → Final approval recorded by Super-admin</td></tr>
-  <tr><td style="padding:6px 0"><b>Price Approval</b></td><td>Trade, Price Change, Tender and Tender with Commission – raised by Region user → Approved / Returned / Rejected by Admin → printed and signed → Final approval by Admin, signed scan uploaded</td></tr><tr><td style="padding:6px 0"><b>Monthly Planner</b></td><td>IB team plans columns A–AB for its regions and adds rows → PPC fills AC–AF, Finance AG, Logistics AH–AO (all regions) → only Admin deletes rows; CF = Yes rows move to next month on the 1st</td></tr>
+  <tr><td style="padding:6px 0"><b>Price Approval</b></td><td>Trade, Price Change, Tender and Tender with Commission – raised by Region user → Approved / Returned / Rejected by Admin → printed and signed → Final approval by Admin, signed scan uploaded</td></tr><tr><td style="padding:6px 0"><b>Monthly Planner</b></td><td>IB team plans columns A–AB for its regions and adds rows → PPC fills AC–AF, Finance AG, Imp-Exp AH–AJ, Logistics AK–AO (all regions) → only Admin deletes rows; CF = Yes rows move to next month on the 1st</td></tr>
   <tr><td style="padding:6px 0"><b>Task Sheet</b></td><td>Filled and updated by each Region user; Admin sees all regions</td></tr>
   <tr><td style="padding:6px 0"><b>Working Sheets</b></td><td>Uploaded by ADMIN only; each region sees and fills only its own countries' rows; Admin sees all regions and progress</td></tr>
   <tr><td style="padding:6px 0"><b>Field Work</b></td><td>Each user logs own meetings for their region's countries; edit by the person who entered it or Admin; Admin sees all regions. Meetings entered by an Admin are admin-only (region users cannot see them)</td></tr></table></div>`;
@@ -2134,7 +2167,7 @@ async function accessView(v){
   const {el,close}=modal(`<h3>Add login ID</h3><div class="fg">
    <label class="f w2">Login ID<input id="aid" placeholder="e.g. IB-UPPERLATAM-2" style="text-transform:uppercase"></label>
    <label class="f w2">Name / user<input id="anm" placeholder="e.g. Lekhpal – Upper LATAM"></label>
-   <label class="f w2">Role<select id="arl"><option value="region">Region user (raises & fills data)</option><option value="admin">Admin (all regions, approves)</option><option value="ppc">PPC team (Monthly Planner: columns AC–AF)</option><option value="finance">Finance team (Monthly Planner: column AG)</option><option value="logistics">Logistics team (Monthly Planner: columns AH–AO)</option><option value="stericon">Stericon (global Stericon sales + own Approval Notes & Task Sheet)</option></select></label>
+   <label class="f w2">Role<select id="arl"><option value="region">Region user (raises & fills data)</option><option value="admin">Admin (all regions, approves)</option><option value="ppc">PPC team (Monthly Planner: columns AC–AF)</option><option value="finance">Finance team (Monthly Planner: column AG)</option><option value="impexp">Imp-Exp team (Monthly Planner: columns AH–AJ)</option><option value="logistics">Logistics team (Monthly Planner: columns AK–AO)</option><option value="stericon">Stericon (global Stericon sales + own Approval Notes & Task Sheet)</option></select></label>
    <div class="f w4" id="argw" style="font-size:12.5px;font-weight:600;color:#3d4957">Region(s) – tick one or more; the login sees and fills data for all ticked regions <span style="font-weight:400;color:#7b8a9b">(not needed for a login with "Working Sheets – full sheet" ticked below)</span>${regPick([],'arg')}
     <div style="margin-top:12px">Pages this login can use – untick what it should not see${modPick(null,'amd')}</div></div>
    <label class="f w4">Password <span class="muted" style="font-weight:400">— leave blank to generate one (min 8 characters)</span><input id="apw" type="text"></label></div>

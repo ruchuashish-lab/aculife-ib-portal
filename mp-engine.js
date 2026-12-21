@@ -1,8 +1,10 @@
 /* Monthly Planner engine – shared by the server (rules, Excel download) and the browser (grid, live totals).
  * Follows the "Monthly Plan format" sheet, columns A–AO:
  *   A–AB  IB team (Country C picks Region B + Classification D; Generic F picks Pack size G, Container H, Mfg unit I)
- *   AC–AF PPC team · AG Finance · AH–AO Logistics
- *   U = S × T (plan USD) · V = U × rate in V1 (plan INR) · X = T − W (FOB price/unit) · Y = X × S (FOB value)
+ *   AC–AF PPC team · AG Finance · AH–AJ Imp-Exp team · AK–AO Logistics
+ *   Inco term sits before FOB Value (Y), so: X FOB price/unit, Y Inco term, Z FOB value, AA payment terms
+ *   U = S × T (plan USD) · V = U × rate in V1 (plan INR) · X = T − W (FOB price/unit) · Z = X × S (FOB value)
+ *   A month can be opened to the IB team for every column (e.g. December 2026)
  * Dates: when a date already filled is changed, the old date is kept and shown struck out.
  */
 (function (root, factory) {
@@ -11,7 +13,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const TEAMS = { ib: 'IB team', ppc: 'PPC', finance: 'Finance', logistics: 'Logistics' };
+  const TEAMS = { ib: 'IB team', ppc: 'PPC', finance: 'Finance', impexp: 'Imp-Exp', logistics: 'Logistics' };
   const INCO = ['CIF', 'FOB', 'Ex-Factory'];
   const CF = ['', 'Yes', 'No'];
   // [letter, key, header, type, team]   type: text | long | date | num | calc | auto | country | generic | cf | inco
@@ -24,19 +26,21 @@
     ['P', 'fiai', 'FI/AI', 'text', 'ib'], ['Q', 'cf', 'CF', 'cf', 'ib'], ['R', 'payBy', 'Payment by ddmmyy', 'date', 'ib'],
     ['S', 'qty', 'Quantity', 'num', 'ib'], ['T', 'price', 'Price unit  USD', 'num', 'ib'], ['U', 'planUsd', 'Plan (USD)', 'calc', 'ib'],
     ['V', 'planInr', 'Plan (INR)', 'calc', 'ib'], ['W', 'freight', 'Freight / Unit', 'num', 'ib'], ['X', 'fobUnit', 'FOB Price/ Unit', 'calc', 'ib'],
-    ['Y', 'fobValue', 'FOB Value', 'calc', 'ib'], ['Z', 'terms', 'Current Payment Terms', 'text', 'ib'], ['AA', 'inco', 'Inco term', 'inco', 'ib'],
+    ['Y', 'inco', 'Inco term', 'inco', 'ib'], ['Z', 'fobValue', 'FOB Value', 'calc', 'ib'], ['AA', 'terms', 'Current Payment Terms', 'text', 'ib'],
     ['AB', 'ibdNote', 'IBD Commnets spl instructions', 'long', 'ib'],
     ['AC', 'pmDate', 'Packing material Date ddmmyy', 'date', 'ppc'], ['AD', 'prodDate', 'Production date ddmmyy', 'date', 'ppc'],
     ['AE', 'packDate', 'Packing date ddmmyy', 'date', 'ppc'], ['AF', 'ppcNote', 'PPC Commnets', 'long', 'ppc'],
     ['AG', 'payStatus', 'Payemnt status by Bir', 'long', 'finance'],
-    ['AH', 'rfqDate', 'RFQ Submisison Date', 'date', 'logistics'], ['AI', 'bookDate', 'Booking issuance date', 'date', 'logistics'],
-    ['AJ', 'bookStatus', 'Booking status', 'text', 'logistics'], ['AK', 'containers', 'No. of Containers required', 'text', 'logistics'],
+    ['AH', 'rfqDate', 'RFQ Submisison Date', 'date', 'impexp'], ['AI', 'bookDate', 'Booking issuance date', 'date', 'impexp'],
+    ['AJ', 'bookStatus', 'Booking status', 'text', 'impexp'], ['AK', 'containers', 'No. of Containers required', 'text', 'logistics'],
     ['AL', 'contStatus', 'Container status', 'text', 'logistics'], ['AM', 'dispatchBy', 'Dispatch by', 'date', 'logistics'],
     ['AN', 'dispatchStatus', 'Dispatch status', 'text', 'logistics'], ['AO', 'logNote', 'Logistic Remarks', 'long', 'logistics']
   ].map(([L, k, h, t, team], i) => ({ L, k, h, t, team, i }));
   const BY = Object.fromEntries(COLS.map(c => [c.k, c]));
   const SUMS = ['qty', 'planUsd', 'planInr', 'fobValue']; // added up in country / region / grand totals
   const DATES = COLS.filter(c => c.t === 'date').map(c => c.k);
+  // columns that keep earlier entries (shown struck out): all dates, comments and the teams' status columns
+  const HIST = COLS.filter(c => c.t === 'date' || c.t === 'long' || (c.team !== 'ib' && c.t === 'text')).map(c => c.k);
   const NUMS = COLS.filter(c => c.t === 'num').map(c => c.k);
 
   const n = v => { if (v === null || v === undefined || v === '') return null; const x = typeof v === 'number' ? v : Number(String(v).replace(/,/g, '').trim()); return isFinite(x) ? x : null; };
@@ -49,11 +53,14 @@
     return { planUsd, planInr: planUsd !== null ? r2(planUsd * rate) : null, fobUnit, fobValue: fobUnit !== null && s !== null ? r2(fobUnit * s) : null };
   }
   const full = (d, fx) => Object.assign({}, d, calc(d, fx));
-  // who may change a column: admin everything; IB its own regions' rows (columns A–AB); PPC / Finance / Logistics their columns
-  function canEdit(team, col, admin) {
+  // who may change a column: admin everything; IB its own regions' rows (columns A–AB, or every column in a month
+  // opened to the IB team); PPC / Finance / Imp-Exp / Logistics their own columns
+  function canEdit(team, col, admin, ibAll) {
     const c = BY[col]; if (!c || c.t === 'auto' || c.t === 'calc') return false;
-    return !!admin || c.team === team;
+    return !!admin || c.team === team || (team === 'ib' && !!ibAll);
   }
+  // columns kept in view while scrolling right (shown first in the portal)
+  const PINNED = ['country', 'partner', 'generic', 'pack', 'fiNo', 'qty'];
   const ym = (y, m) => `${y}-${String(m).padStart(2, '0')}`;
   const ymNext = s => { const [y, m] = s.split('-').map(Number); return m === 12 ? ym(y + 1, 1) : ym(y, m + 1); };
   const ymPrev = s => { const [y, m] = s.split('-').map(Number); return m === 1 ? ym(y - 1, 12) : ym(y, m - 1); };
@@ -85,7 +92,7 @@
     opt = opt || {}; const fx = n(month.fx) || 93;
     const wb = new ExcelJS.Workbook(); wb.creator = 'Aculife-IB Portal'; wb.calcProperties.fullCalcOnLoad = true;
     const ws = wb.addWorksheet('Monthly planner', { views: [{ state: 'frozen', xSplit: 8, ySplit: 1 }] });
-    const TEAMFILL = { ib: 'FFDDEBF7', ppc: 'FFE2EFDA', finance: 'FFFFF2CC', logistics: 'FFFCE4D6' };
+    const TEAMFILL = { ib: 'FFDDEBF7', ppc: 'FFE2EFDA', finance: 'FFFFF2CC', impexp: 'FFE4DFEC', logistics: 'FFFCE4D6' };
     const thin = { style: 'thin', color: { argb: 'FFBFBFBF' } }; const box = { top: thin, left: thin, bottom: thin, right: thin };
     COLS.forEach(c => { const h = ws.getRow(1).getCell(c.i + 1);
       h.value = c.k === 'planInr' ? fx : headerOf(c, month.ym, fx);
@@ -104,7 +111,8 @@
         for (const c of COLS) {
           const cell = row.getCell(c.i + 1); cell.border = box; cell.alignment = { vertical: 'top', wrapText: c.t === 'long' };
           if (c.t === 'calc') {
-            const f = { planUsd: `IF(AND(ISNUMBER(S${xr}),ISNUMBER(T${xr})),S${xr}*T${xr},"")`, planInr: `IF(ISNUMBER(U${xr}),U${xr}*$V$1,"")`, fobUnit: `IF(ISNUMBER(T${xr}),T${xr}-N(W${xr}),"")`, fobValue: `IF(AND(ISNUMBER(X${xr}),ISNUMBER(S${xr})),X${xr}*S${xr},"")` }[c.k];
+            const Q = k => BY[k].L + xr; const S_ = Q('qty'), T_ = Q('price'), U_ = Q('planUsd'), W_ = Q('freight'), X_ = Q('fobUnit');
+            const f = { planUsd: `IF(AND(ISNUMBER(${S_}),ISNUMBER(${T_})),${S_}*${T_},"")`, planInr: `IF(ISNUMBER(${U_}),${U_}*$${BY.planInr.L}$1,"")`, fobUnit: `IF(ISNUMBER(${T_}),${T_}-N(${W_}),"")`, fobValue: `IF(AND(ISNUMBER(${X_}),ISNUMBER(${S_})),${X_}*${S_},"")` }[c.k];
             const v = item.f[c.k]; cell.value = { formula: f, result: v === null ? '' : v }; cell.numFmt = '#,##0.00'; continue;
           }
           let v = d[c.k];
@@ -117,6 +125,11 @@
             } else if (/^\d{4}-\d{2}-\d{2}$/.test(String(v || ''))) { cell.value = new Date(v + 'T00:00:00Z'); cell.numFmt = 'dd-mm-yy'; }
             else cell.value = v || null;
             continue;
+          }
+          const oldT = HIST.includes(c.k) ? (hist[c.k] || []).filter(Boolean) : [];
+          if (oldT.length) { // earlier comments struck out, the latest one after them
+            cell.value = { richText: [...oldT.map(o => ({ text: String(o) + '\n', font: { strike: true, color: { argb: 'FF8C8C8C' }, size: 9 } })), { text: v ? String(v) : '', font: { size: 10 } }] };
+            cell.alignment = { vertical: 'top', wrapText: true }; continue;
           }
           cell.value = v === undefined || v === '' ? null : v;
         }
@@ -135,8 +148,8 @@
     const last = xr - 1;
     // drop-down lists as in the format
     if (last >= 2) {
-      ws.dataValidations.add(`Q2:Q${last}`, { type: 'list', allowBlank: true, formulae: ['"Yes,No"'] });
-      ws.dataValidations.add(`AA2:AA${last}`, { type: 'list', allowBlank: true, formulae: ['"CIF,FOB,Ex-Factory"'] });
+      ws.dataValidations.add(`${BY.cf.L}2:${BY.cf.L}${last}`, { type: 'list', allowBlank: true, formulae: ['"Yes,No"'] });
+      ws.dataValidations.add(`${BY.inco.L}2:${BY.inco.L}${last}`, { type: 'list', allowBlank: true, formulae: ['"CIF,FOB,Ex-Factory"'] });
     }
     ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: Math.max(1, last), column: COLS.length } };
     ws.pageSetup = { orientation: 'landscape', paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: '1:1' };
@@ -145,10 +158,10 @@
     const s = wb.addWorksheet('About');
     s.getCell('A1').value = `Monthly Planner – ${ymLabel(month.ym)}`; s.getCell('A1').font = { bold: true, size: 14 };
     [['Downloaded', new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC'], ['Rows', rows.length], ['Exchange rate (V1)', fx],
-      ['Columns', 'A–AB IB team · AC–AF PPC · AG Finance · AH–AO Logistics'], ['Dates', 'Earlier dates are shown struck out before the current date'],
+      ['Columns', 'A–AB IB team · AC–AF PPC · AG Finance · AH–AJ Imp-Exp · AK–AO Logistics'], ['Dates and comments', 'Earlier dates, comments and status updates are shown struck out before the current one'],
       ['Totals', 'Country total, Region total and Grand total rows use SUBTOTAL, so filtering keeps them right']].forEach(([a, b], i) => { s.getCell(i + 3, 1).value = a; s.getCell(i + 3, 1).font = { bold: true }; s.getCell(i + 3, 2).value = b; });
     s.getColumn(1).width = 22; s.getColumn(2).width = 70;
     return wb;
   }
-  return { COLS, BY, TEAMS, INCO, CF, SUMS, DATES, NUMS, MON, n, calc, full, canEdit, grouped, toXlsx, ym, ymNext, ymPrev, ymLabel, headerOf, ddmmyy };
+  return { HIST, PINNED, COLS, BY, TEAMS, INCO, CF, SUMS, DATES, NUMS, MON, n, calc, full, canEdit, grouped, toXlsx, ym, ymNext, ymPrev, ymLabel, headerOf, ddmmyy };
 });
