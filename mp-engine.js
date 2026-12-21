@@ -60,7 +60,7 @@
     return !!admin || c.team === team || (team === 'ib' && !!ibAll);
   }
   // columns kept in view while scrolling right (shown first in the portal)
-  const PINNED = ['country', 'partner', 'generic', 'pack', 'fiNo', 'qty'];
+  const PINNED = ['country', 'partner', 'generic'];
   const ym = (y, m) => `${y}-${String(m).padStart(2, '0')}`;
   const ymNext = s => { const [y, m] = s.split('-').map(Number); return m === 12 ? ym(y + 1, 1) : ym(y, m + 1); };
   const ymPrev = s => { const [y, m] = s.split('-').map(Number); return m === 1 ? ym(y - 1, 12) : ym(y, m - 1); };
