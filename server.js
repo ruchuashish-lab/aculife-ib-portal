@@ -1460,7 +1460,8 @@ app.post('/api/users', auth, superOnly, wrap(async (req, res) => {
   const role = ['admin', 'region', 'stericon'].includes(b.role) ? b.role : 'region';
   const regs = (await getSettings()).regions;
   const list = role === 'region' ? pickRegions(b, regs) : [];
-  if (role === 'region' && !list.length) return bad(res, 'Choose at least one region');
+  // a login with the full working sheet does not need a region of its own
+  if (role === 'region' && !list.length && b.wsAll !== true) return bad(res, 'Tick at least one region – or tick "Working Sheets – full sheet" to give this login every region\'s rows');
   if (role === 'region' && Array.isArray(b.modules) && !b.modules.filter(x => MODS.includes(x)).length) return bad(res, 'Tick at least one page this login can use');
   const mods = role === 'region' ? pickMods(b) : null;
   const region = list[0] || '';
@@ -1497,8 +1498,9 @@ app.put('/api/users/:id', auth, superOnly, wrap(async (req, res) => {
   if (Array.isArray(b.regions)) { // change the regions of a region login
     if (u.role !== 'region') return bad(res, 'Only region logins have regions');
     const list = pickRegions(b, (await getSettings()).regions);
-    if (!list.length) return bad(res, 'Choose at least one region');
-    await q('UPDATE users SET region=$1, regions=$2 WHERE id=$3', [list[0], JSON.stringify(list), id]);
+    const full = typeof b.wsAll === 'boolean' ? b.wsAll : !!u.ws_all;
+    if (!list.length && !full) return bad(res, 'Tick at least one region – or give this login the full working sheet');
+    await q('UPDATE users SET region=$1, regions=$2 WHERE id=$3', [list[0] || '', JSON.stringify(list), id]);
   }
   if (Array.isArray(b.modules)) { // change the pages a region login may use
     if (u.role !== 'region') return bad(res, 'Only region logins can be limited to some pages');
@@ -1507,6 +1509,7 @@ app.put('/api/users/:id', auth, superOnly, wrap(async (req, res) => {
   }
   if (typeof b.wsAll === 'boolean') { // full working sheets (all regions) for this login
     if (u.role !== 'region') return bad(res, 'Admins already see full working sheets');
+    if (!b.wsAll && !userRegions((await q('SELECT * FROM users WHERE id=$1', [id])).rows[0]).length) return bad(res, 'This login has no region – tick its region(s) first with the Regions button');
     await q('UPDATE users SET ws_all=$1 WHERE id=$2', [b.wsAll, id]);
   }
   await q('UPDATE users SET active=$1 WHERE id=$2', [active, id]);
