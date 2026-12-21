@@ -58,6 +58,8 @@ async function migrate() {
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
   // a region login can cover several regions: the full list is kept in users.regions (JSON); users.region is the first one
   await q('ALTER TABLE users ADD COLUMN IF NOT EXISTS regions TEXT');
+  await q('ALTER TABLE users ADD COLUMN IF NOT EXISTS modules TEXT');
+  await q('ALTER TABLE users ADD COLUMN IF NOT EXISTS ws_all BOOLEAN NOT NULL DEFAULT FALSE'); // sees and fills every region's rows in Working Sheets // pages a region login may use (empty = all pages)
   await q(`CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires_at TIMESTAMPTZ NOT NULL)`);
   await q(`CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value JSONB NOT NULL)`);
   await q(`CREATE TABLE IF NOT EXISTS notes(
@@ -77,6 +79,7 @@ async function migrate() {
     id SERIAL PRIMARY KEY, ws_id INTEGER NOT NULL REFERENCES worksheets(id) ON DELETE CASCADE, seq INTEGER NOT NULL,
     region TEXT NOT NULL, country TEXT, data JSONB NOT NULL, updated_by TEXT, updated_at TIMESTAMPTZ)`);
   await q('CREATE INDEX IF NOT EXISTS ws_rows_ws ON ws_rows(ws_id, region)');
+  await q('ALTER TABLE ws_rows ADD COLUMN IF NOT EXISTS added_by TEXT'); // rows the team added at the end of a sheet
   await q('ALTER TABLE ws_rows ADD COLUMN IF NOT EXISTS fx JSONB');
   await q('ALTER TABLE ws_rows ADD COLUMN IF NOT EXISTS orow INTEGER');
   // other tabs of the uploaded workbook that the sheet's formulas use (e.g. Base, Settings) – kept so the formulas still work
@@ -242,11 +245,30 @@ async function auth(req, res, next) {
       || /^\/api\/(notes|priority|tasks)(\/|$)/.test(p);
     if (!ok || (p === '/api/settings' && req.method !== 'GET')) return res.status(403).json({ error: 'This login can only use Stericon sales data, Approval Notes and Task Sheet' });
   }
+  // a region login limited to some pages (e.g. "Working Sheets only") cannot use the others
+  if (u.role === 'region' && ownMods(u) && ownMods(u).length) {
+    const p = req.baseUrl + req.path; const mods = ownMods(u); const hit = MOD_API.find(([re]) => re.test(p));
+    if (hit && !mods.includes(hit[1])) {
+      if (req.method === 'GET' && ['/api/notes', '/api/priority', '/api/fieldwork', '/api/pa'].includes(p)) return res.json([]);
+      return res.status(403).json({ error: `This login does not have access to ${MOD_NAME[hit[1]]}` });
+    }
+  }
   next();
 }
 const hash = t => crypto.createHash('sha256').update(t).digest('hex');
+// pages of the portal, and the server addresses that belong to each
+const MODS = ['approval-notes', 'priority-sheet', 'price-approval', 'sales-data', 'prt-data', 'field-work', 'working-sheets'];
+const MOD_NAME = { 'approval-notes': 'Approval Notes', 'priority-sheet': 'Task Sheet', 'price-approval': 'Price Approval', 'sales-data': 'Sales Data', 'prt-data': 'PRT Data', 'field-work': 'Field Work', 'working-sheets': 'Working Sheets' };
+const MOD_API = [[/^\/api\/notes(\/|$)/, 'approval-notes'], [/^\/api\/(priority|tasks)(\/|$)/, 'priority-sheet'], [/^\/api\/pa(\/|$)/, 'price-approval'], [/^\/api\/sales(\/|$)/, 'sales-data'], [/^\/api\/prt(\/|$)/, 'prt-data'], [/^\/api\/fieldwork(\/|$)/, 'field-work'], [/^\/api\/worksheets(\/|$)/, 'working-sheets']];
+const ownMods = u => { let m = null; try { m = JSON.parse(u.modules || 'null'); } catch (e) {} return Array.isArray(m) ? m.filter(x => MODS.includes(x)) : null; };
+function userMods(u) {
+  if (u.role === 'stericon') return ['approval-notes', 'priority-sheet', 'sales-data'];
+  if (u.role === 'region') { const m = ownMods(u); if (m && m.length) return m; }
+  return MODS.slice();
+}
 const isAdmin = u => u.role === 'admin' || u.role === 'super';
 const isSuper = u => u.role === 'super';
+const wsAll = u => isAdmin(u) || (u.role === 'region' && !!u.ws_all); // full working sheet (all regions)
 const userRegions = u => { let r = []; try { r = JSON.parse(u.regions || '[]'); } catch (e) {} if (!Array.isArray(r) || !r.length) r = u.region ? [u.region] : []; return r.map(String); };
 async function regionsFor(u) {
   const all = (await getSettings()).regions;
@@ -300,7 +322,7 @@ app.post('/api/logout', wrap(async (req, res) => {
 }));
 app.get('/api/me', auth, wrap(async (req, res) => {
   const u = req.user;
-  res.json({ loginId: u.login_id, name: u.name, role: u.role, region: u.region, regions: await regionsFor(u) });
+  res.json({ loginId: u.login_id, name: u.name, role: u.role, region: u.region, regions: await regionsFor(u), modules: userMods(u), wsAll: wsAll(u) });
 }));
 app.post('/api/me/password', auth, wrap(async (req, res) => {
   const cur = String(req.body.current || ''), nw = String(req.body.next || '');
@@ -1021,6 +1043,7 @@ app.post('/api/worksheets', auth, wrap(async (req, res) => {
   const pick = wsPickTabs(P.sheets, sh.name, allF); const kept = pick.tabs.length ? await wsSaveTabs(id, pick.tabs) : [];
   if (kept.length || b.extTeam) { meta.tabs = kept; meta.extTeam = !!b.extTeam; await q('UPDATE worksheets SET meta=$1 WHERE id=$2', [JSON.stringify(meta), id]); }
   WS_PARSED.delete(String(b.token));
+  pushNewSheet(String(b.title ? str(b.title, 160) : '') || (meta.sheet || 'Working sheet'), [...new Set(out.map(o => o.r))], meta);
   res.json({ ok: true, id: String(id), rows: out.length, unmapped: meta.unmapped, tabs: kept });
 }));
 const wsOut = w => ({ id: String(w.id), title: w.title, status: w.status, createdBy: w.created_by, createdAt: w.created_at, updatedAt: w.updated_at, ...parse(w.meta) });
@@ -1033,7 +1056,7 @@ async function wsLoad(req, res) {
 // (summary total lines such as "SELECTED TOTAL" are shown to everybody; they add up only the rows each person sees)
 async function wsRows(u, id, meta) {
   const all = (await q('SELECT * FROM ws_rows WHERE ws_id=$1 ORDER BY seq', [id])).rows;
-  if (isAdmin(u)) return all;
+  if (wsAll(u)) return all;
   const regs = await regionsFor(u);
   const mine = all.filter(r => regs.includes(r.region));
   if (!mine.length || !WSE || !meta) return mine;
@@ -1042,7 +1065,7 @@ async function wsRows(u, id, meta) {
 const wsIsTot = (meta, r) => !!WSE && WSE.isTotalRow(meta.cols, { d: parse(r.data), fx: r.fx ? parse(r.fx) : null }, meta);
 const wsDone = (meta, d) => meta.cols.every((c, i) => !c.e || wsFilled(d[i]));
 app.get('/api/worksheets', auth, wrap(async (req, res) => {
-  const regs = await regionsFor(req.user); const admin = isAdmin(req.user);
+  const regs = await regionsFor(req.user); const admin = wsAll(req.user);
   const ws = (await q('SELECT * FROM worksheets ORDER BY id DESC')).rows;
   const out = [];
   for (const w of ws) {
@@ -1052,7 +1075,7 @@ app.get('/api/worksheets', auth, wrap(async (req, res) => {
     const by = {};
     for (const r of rows) { const k = r.region; by[k] = by[k] || { region: k, rows: 0, done: 0 }; by[k].rows++; if (wsDone(meta, parse(r.data))) by[k].done++; }
     const prog = Object.values(by).sort((a, b) => a.region.localeCompare(b.region));
-    out.push({ ...wsOut(w), cols: undefined, unmapped: admin ? meta.unmapped : undefined, ncols: meta.cols.length, nedit: meta.cols.filter(c => c.e).length, rows: rows.length, done: prog.reduce((a, x) => a + x.done, 0), progress: prog });
+    out.push({ ...wsOut(w), cols: undefined, unmapped: isAdmin(req.user) ? meta.unmapped : undefined, ncols: meta.cols.length, nedit: meta.cols.filter(c => c.e).length, rows: rows.length, done: prog.reduce((a, x) => a + x.done, 0), progress: prog });
   }
   res.json(out);
 }));
@@ -1063,23 +1086,61 @@ app.get('/api/worksheets/:id', auth, wrap(async (req, res) => {
   const o = wsOut(w); // sheets uploaded earlier: a column counts as calculated only if its rows hold formulas
   if (Array.isArray(o.cols) && rows.some(r => r.fx)) o.cols = o.cols.map((c, i) => (c.f === true && !rows.some(r => r.fx && parse(r.fx)[i] !== undefined) ? { ...c, f: undefined } : c));
   o.extVals = (o.tabs && o.tabs.length) ? await wsExtVals(w.id, wsFormulas(parse(w.meta), rows)) : null;
-  res.json({ ...o, rows: rows.map(r => ({ id: String(r.id), region: r.region, country: r.country, d: parse(r.data), fx: r.fx ? parse(r.fx) : undefined, or: r.orow || undefined, by: r.updated_by, at: r.updated_at })) });
+  const out = rows.map(r => ({ id: String(r.id), region: r.region, country: r.country, d: parse(r.data), fx: r.fx ? parse(r.fx) : undefined, or: r.orow || undefined, by: r.updated_by, at: r.updated_at, added: r.added_by || undefined }));
+  res.json({ ...o, rows: WSE ? WSE.sortRows(o.cols, out, parse(w.meta)) : out });
 }));
 app.put('/api/worksheets/:id/rows', auth, wrap(async (req, res) => {
   const w = await wsLoad(req, res); if (!w) return;
   const meta = parse(w.meta);
   if (w.status !== 'open' && !isAdmin(req.user)) return bad(res, 'This working sheet is closed', 403);
-  const regs = await regionsFor(req.user); const admin = isAdmin(req.user);
+  const regs = await regionsFor(req.user); const admin = wsAll(req.user);
   const items = (Array.isArray(req.body.items) ? req.body.items : []).slice(0, 2000); let n = 0;
   for (const it of items) {
     const r = (await q('SELECT * FROM ws_rows WHERE id=$1 AND ws_id=$2', [parseInt(it.id, 10) || 0, w.id])).rows[0];
     if (!r || (!admin && !regs.includes(r.region)) || wsIsTot(meta, r)) continue;
     const d = parse(r.data); let ch = false;
-    for (const [k, v] of Object.entries(it.v || {})) { const i = parseInt(k, 10); if (!(meta.cols[i] && meta.cols[i].e)) continue; const nv = str(v, 2000); if (d[i] !== nv) { d[i] = nv; ch = true; } }
+    const rfx = r.fx ? parse(r.fx) || {} : {};
+    for (const [k, v] of Object.entries(it.v || {})) { const i = parseInt(k, 10); if (!(meta.cols[i] && (meta.cols[i].e || (r.added_by && wsFreeCol(meta, rfx, i))))) continue; const nv = str(v, 2000); if (d[i] !== nv) { d[i] = nv; ch = true; } }
     if (ch) { await q('UPDATE ws_rows SET data=$1, updated_by=$2, updated_at=NOW() WHERE id=$3', [JSON.stringify(d), req.user.login_id, r.id]); n++; }
   }
   if (n) await q('UPDATE worksheets SET updated_at=NOW() WHERE id=$1', [w.id]);
   res.json({ ok: true, saved: n });
+}));
+// in a row the team added, every column without a formula can be filled (except Country / Region, set when adding)
+const wsFreeCol = (meta, fx, i) => fx[i] === undefined && i !== meta.countryCol && i !== meta.regionCol && !(meta.cols[i] && meta.cols[i].f);
+// "+ Add row": a row added at the end of the sheet, with the formulas of the sheet's last data row
+app.post('/api/worksheets/:id/rows', auth, wrap(async (req, res) => {
+  const w = await wsLoad(req, res); if (!w) return;
+  const meta = parse(w.meta); const b = req.body || {};
+  if (w.status !== 'open' && !isAdmin(req.user)) return bad(res, 'This working sheet is closed', 403);
+  const st = await getSettings(); let region = '', country = '';
+  if (meta.countryCol >= 0) {
+    const key = Object.keys(st.countries || {}).find(c => wnorm(c) === wnorm(b.country)); if (!key) return bad(res, 'Choose the country of the new row');
+    country = key; region = st.countries[key];
+  } else region = str(b.region, 80);
+  if (!wsAll(req.user) && !(await regionsFor(req.user)).includes(region)) return bad(res, 'You can add rows only for your own regions', 403);
+  if (!isAdmin(req.user) && region && !(st.regions || []).includes(region)) return bad(res, 'Unknown region');
+  const all = (await q('SELECT * FROM ws_rows WHERE ws_id=$1 AND added_by IS NULL ORDER BY orow DESC NULLS LAST, seq DESC', [w.id])).rows;
+  const tpl = all.find(r => !wsIsTot(meta, r) && !(WSE && WSE.isSummaryRow(meta.cols, { d: parse(r.data), fx: r.fx ? parse(r.fx) : null }, meta))) || all[0];
+  const fx = tpl && tpl.fx ? parse(tpl.fx) || {} : {};
+  const d = meta.cols.map(() => '');
+  for (const [k, v] of Object.entries(b.v || {})) { const i = parseInt(k, 10); if (meta.cols[i] && (meta.cols[i].e || wsFreeCol(meta, fx, i))) d[i] = str(v, 2000); }
+  if (meta.countryCol >= 0) { const tv = tpl ? String((parse(tpl.data) || [])[meta.countryCol] || '') : ''; d[meta.countryCol] = tv && /[a-z]/.test(tv) ? country : country.toUpperCase() === country ? country : (tv && tv === tv.toUpperCase() ? country.toUpperCase() : country); }
+  if (meta.regionCol >= 0) { const tv = tpl ? String((parse(tpl.data) || [])[meta.regionCol] || '') : ''; d[meta.regionCol] = tv && tv === tv.toUpperCase() ? region.toUpperCase() : region; } // same style as the sheet (e.g. BRAZIL)
+  if (!d.some((x, i) => x !== '' && i !== meta.countryCol && i !== meta.regionCol)) return bad(res, 'Fill at least one box of the new row');
+  const seq = ((await q('SELECT MAX(seq) m FROM ws_rows WHERE ws_id=$1', [w.id])).rows[0].m || 0) + 1;
+  const r = await q('INSERT INTO ws_rows(ws_id,seq,region,country,data,fx,orow,updated_by,updated_at,added_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,NOW(),$8) RETURNING id',
+    [w.id, seq, region || 'Unmapped', country || null, JSON.stringify(d), Object.keys(fx).length ? JSON.stringify(fx) : null, tpl ? tpl.orow : null, req.user.login_id]);
+  await q('UPDATE worksheets SET updated_at=NOW() WHERE id=$1', [w.id]);
+  res.json({ ok: true, id: String(r.rows[0].id) });
+}));
+app.delete('/api/worksheets/:id/rows/:rid', auth, wrap(async (req, res) => {
+  const w = await wsLoad(req, res); if (!w) return;
+  const r = (await q('SELECT * FROM ws_rows WHERE id=$1 AND ws_id=$2', [parseInt(req.params.rid, 10) || 0, w.id])).rows[0];
+  if (!r || !r.added_by) return bad(res, 'Only rows added in the portal can be removed', 400);
+  if (!isAdmin(req.user) && r.added_by !== req.user.login_id) return bad(res, 'Only the person who added this row (or an admin) can remove it', 403);
+  await q('DELETE FROM ws_rows WHERE id=$1', [r.id]);
+  res.json({ ok: true });
 }));
 app.put('/api/worksheets/:id', auth, wrap(async (req, res) => {
   if (!isSuper(req.user)) return bad(res, 'Only the super-admin (ADMIN) can change a working sheet', 403);
@@ -1137,10 +1198,10 @@ app.get('/api/worksheets/:id/export.xlsx', auth, wrap(async (req, res) => {
   // the other tabs (Base, Settings …) go into the download for admins, and for the team when the sheet allows it
   const withTabs = (meta.tabs && meta.tabs.length) && (isAdmin(req.user) || meta.extTeam);
   const ext = withTabs ? await wsLoadTabs(w.id) : null;
-  const xrows = rows.map(r => ({ region: r.region, d: parse(r.data), fx: r.fx ? parse(r.fx) : null, or: r.orow, by: r.updated_by, at: r.updated_at }));
+  const xrows = rows.map(r => ({ region: r.region, d: parse(r.data), fx: r.fx ? parse(r.fx) : null, or: r.orow, by: r.updated_by, at: r.updated_at, added: r.added_by || undefined }));
   const extVals = (meta.tabs && meta.tabs.length) ? await wsExtVals(w.id, wsFormulas(meta, rows)) : null;
   const wb = await WSE.toXlsx(ExcelJS, { title: w.title, meta }, xrows, { ext, extVals });
-  const name = `Aculife-IB_${w.title.replace(/[^A-Za-z0-9]+/g, '_').slice(0, 50)}_${(reg && reg !== 'ALL' ? reg : isAdmin(req.user) ? 'All' : (await regionsFor(req.user))[0]).replace(/\s+/g, '_')}_${istDate()}.xlsx`;
+  const name = `Aculife-IB_${w.title.replace(/[^A-Za-z0-9]+/g, '_').slice(0, 50)}_${(reg && reg !== 'ALL' ? reg : wsAll(req.user) ? 'All' : (await regionsFor(req.user))[0]).replace(/\s+/g, '_')}_${istDate()}.xlsx`;
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader('Content-Disposition', `attachment; filename="${name}"`);
   await wb.xlsx.write(res); res.end();
@@ -1380,7 +1441,9 @@ app.post('/api/prt/upload', auth, express.raw({ type: () => true, limit: '80mb' 
 /* Login IDs (super-admin only)                                        */
 /* ------------------------------------------------------------------ */
 const superOnly = (req, res, next) => (isSuper(req.user) ? next() : bad(res, 'Only the super-admin can manage login IDs', 403));
-const userOut = u => ({ id: u.id, loginId: u.login_id, name: u.name, role: u.role, region: u.region, regions: u.role === 'region' ? userRegions(u) : [], active: u.active, createdAt: u.created_at });
+const userOut = u => ({ id: u.id, loginId: u.login_id, name: u.name, role: u.role, region: u.region, regions: u.role === 'region' ? userRegions(u) : [], modules: u.role === 'region' ? ownMods(u) : null, wsAll: u.role === 'region' && !!u.ws_all, active: u.active, createdAt: u.created_at });
+// pages chosen for a region login; all pages ticked = no limit
+const pickMods = b => { if (!Array.isArray(b.modules)) return undefined; const m = [...new Set(b.modules.filter(x => MODS.includes(x)))]; return m.length && m.length < MODS.length ? m : null; };
 // regions chosen for a region login: one or more of the regions set up in the portal
 const pickRegions = (b, regs) => [...new Set((Array.isArray(b.regions) ? b.regions : [b.region]).map(x => str(x, 80)).filter(x => regs.includes(x)))];
 const idFor = r => 'IB-' + r.toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -1398,14 +1461,16 @@ app.post('/api/users', auth, superOnly, wrap(async (req, res) => {
   const regs = (await getSettings()).regions;
   const list = role === 'region' ? pickRegions(b, regs) : [];
   if (role === 'region' && !list.length) return bad(res, 'Choose at least one region');
+  if (role === 'region' && Array.isArray(b.modules) && !b.modules.filter(x => MODS.includes(x)).length) return bad(res, 'Tick at least one page this login can use');
+  const mods = role === 'region' ? pickMods(b) : null;
   const region = list[0] || '';
   let pw = String(b.password || '');
   if (pw && pw.length < 8) return bad(res, 'Password must be at least 8 characters');
   if (!pw) pw = newPassword();
   const ex = await q('SELECT id FROM users WHERE login_id=$1', [login]);
   if (ex.rows.length) return bad(res, 'That Login ID already exists');
-  await q('INSERT INTO users(login_id,name,role,region,regions,password_hash) VALUES($1,$2,$3,$4,$5,$6)', [login, str(b.name, 100), role, region, list.length ? JSON.stringify(list) : null, bcrypt.hashSync(pw, 11)]);
-  res.json({ loginId: login, password: pw, region: list.join(', ') });
+  await q('INSERT INTO users(login_id,name,role,region,regions,password_hash,modules,ws_all) VALUES($1,$2,$3,$4,$5,$6,$7,$8)', [login, str(b.name, 100), role, region, list.length ? JSON.stringify(list) : null, bcrypt.hashSync(pw, 11), mods ? JSON.stringify(mods) : null, role === 'region' && b.wsAll === true]);
+  res.json({ loginId: login, password: pw, region: list.join(', '), pages: mods ? mods.map(x => MOD_NAME[x]).join(', ') : 'All pages' });
 }));
 app.post('/api/users/generate', auth, superOnly, wrap(async (req, res) => {
   const regs = (await getSettings()).regions;
@@ -1435,6 +1500,15 @@ app.put('/api/users/:id', auth, superOnly, wrap(async (req, res) => {
     if (!list.length) return bad(res, 'Choose at least one region');
     await q('UPDATE users SET region=$1, regions=$2 WHERE id=$3', [list[0], JSON.stringify(list), id]);
   }
+  if (Array.isArray(b.modules)) { // change the pages a region login may use
+    if (u.role !== 'region') return bad(res, 'Only region logins can be limited to some pages');
+    if (!b.modules.filter(x => MODS.includes(x)).length) return bad(res, 'Tick at least one page this login can use');
+    const m = pickMods(b); await q('UPDATE users SET modules=$1 WHERE id=$2', [m ? JSON.stringify(m) : null, id]);
+  }
+  if (typeof b.wsAll === 'boolean') { // full working sheets (all regions) for this login
+    if (u.role !== 'region') return bad(res, 'Admins already see full working sheets');
+    await q('UPDATE users SET ws_all=$1 WHERE id=$2', [b.wsAll, id]);
+  }
   await q('UPDATE users SET active=$1 WHERE id=$2', [active, id]);
   if (!active) await q('DELETE FROM sessions WHERE user_id=$1', [id]);
   res.json({ ok: true });
@@ -1446,7 +1520,7 @@ app.post('/api/users/:id/reset', auth, superOnly, wrap(async (req, res) => {
   const pw = newPassword();
   await q('UPDATE users SET password_hash=$1 WHERE id=$2', [bcrypt.hashSync(pw, 11), id]);
   await q('DELETE FROM sessions WHERE user_id=$1', [id]);
-  res.json({ loginId: u.login_id, password: pw, region: u.region });
+  res.json({ loginId: u.login_id, password: pw, region: u.role === 'region' ? userRegions(u).join(', ') : '', pages: u.role === 'region' && ownMods(u) && ownMods(u).length ? ownMods(u).map(x => MOD_NAME[x]).join(', ') : 'All pages' });
 }));
 app.delete('/api/users/:id', auth, superOnly, wrap(async (req, res) => {
   const id = parseInt(req.params.id, 10) || 0;
@@ -1536,6 +1610,14 @@ function pushEvent(kind, row, actor, extra) {
     }
   })().catch(e => console.warn('Phone reminder:', e.message)));
 }
+function pushNewSheet(title, regions, meta) {
+  setImmediate(() => (async () => {
+    if (!(await q('SELECT 1 FROM push_subs LIMIT 1')).rows.length) return;
+    const users = (await q("SELECT * FROM users WHERE active AND role='region' AND login_id IN (SELECT login_id FROM push_subs)")).rows
+      .filter(u => userMods(u).includes('working-sheets') && (u.ws_all || userRegions(u).some(r => regions.includes(r))));
+    if (users.length) await notify(users.map(u => u.login_id), { title: '📑 New working sheet to fill', body: `${cut(title, 90)}${meta && meta.due ? '\nPlease fill by ' + meta.due.split('-').reverse().join('-') : ''}`, url: '/#working-sheets', tag: 'ws' });
+  })().catch(e => console.warn('Phone reminder:', e.message)));
+}
 // daily reminders (India time, Monday–Saturday): 9 AM – admins' pending list and the team's overdue tasks; 5 PM – tasks not updated today
 async function onceToday(day, kind) { return (await q('INSERT INTO push_log(day,kind) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING day', [day, kind])).rowCount > 0; }
 async function teamTasks(day) {
@@ -1544,7 +1626,7 @@ async function teamTasks(day) {
   const rows = (await q('SELECT t.region, t.data, p.data AS pdata FROM prio_tasks t JOIN priority p ON p.id = t.partner_id')).rows
     .map(r => ({ region: r.region, t: parse(r.data) || {}, p: parse(r.pdata) || {} })).filter(x => x.t.status !== 'Done');
   const out = [];
-  for (const u of users) { const gate = await recordGate(u); out.push({ u, open: rows.filter(x => gate(x.region, x.p.createdBy)) }); }
+  for (const u of users) { if (!userMods(u).includes('priority-sheet')) continue; const gate = await recordGate(u); out.push({ u, open: rows.filter(x => gate(x.region, x.p.createdBy)) }); }
   return out;
 }
 async function morningReminders(day) {

@@ -232,7 +232,7 @@ function me(){
  const u=S.user;if(!u)return null;
  const admin=u.role==='admin'||u.role==='super';
  if(u.role==='stericon')return {id:u.loginId,label:u.name||u.loginId,role:'Stericon',regions:u.regions||[],modules:['approval-notes','priority-sheet','sales-data'],manage:false,steri:true};
- return {id:u.loginId,label:u.name||u.loginId,role:admin?'Admin':'Region',regions:u.regions||[],modules:ALLMODS(),manage:u.role==='super'};
+ return {id:u.loginId,label:u.name||u.loginId,role:admin?'Admin':'Region',regions:u.regions||[],modules:!admin&&Array.isArray(u.modules)&&u.modules.length?ALLMODS().filter(x=>u.modules.includes(x)):ALLMODS(),manage:u.role==='super'};
 }
 const canSeeRegion=r=>{const m=me();return !!m&&m.regions.includes(r);};
 const canWrite=r=>canSeeRegion(r);
@@ -265,7 +265,8 @@ async function api(method,url,body){
 }
 const wrapDoc=o=>({id:String(o.id),data:()=>o});
 async function loadAll(){
- const [st,notes,prio]=await Promise.all([api('GET','/api/settings'),api('GET','/api/notes'),api('GET','/api/priority')]);
+ const m=me();const has=id=>!m||m.modules.includes(id);
+ const [st,notes,prio]=await Promise.all([api('GET','/api/settings'),has('approval-notes')?api('GET','/api/notes'):[],has('priority-sheet')?api('GET','/api/priority'):[]]);
  S.settings={...DEFAULT_SETTINGS,...st};S.notes=notes.map(wrapDoc);S.prio=prio.map(wrapDoc);S.loaded.all=true;
 }
 async function refresh(){try{await loadAll();render();}catch(e){}}
@@ -364,7 +365,8 @@ const keyBytes=k=>{const s=atob(k.replace(/-/g,'+').replace(/_/g,'/')+'==='.slic
 async function pushSub(){if(!('serviceWorker' in navigator)||!('PushManager' in window))return null;const r=await navigator.serviceWorker.getRegistration();return r?r.pushManager.getSubscription():null;}
 async function pushDialog(){
  const m=me();const admin=m.role==='Admin';
- const what=admin?['☀️ 9:00 AM (Mon–Sat): what is pending for your approval and final sign-off','📝💲 Instantly when an approval note or price approval is submitted','📎 When a signed copy is uploaded']:['⏰ 9:00 AM (Mon–Sat): your overdue tasks','📋 5:00 PM (Mon–Sat): tasks not updated today','✅ When your approval note or price approval is approved, returned or rejected'];
+ const hm=id=>m.modules.includes(id);
+ const what=admin?['☀️ 9:00 AM (Mon–Sat): what is pending for your approval and final sign-off','📝💲 Instantly when an approval note or price approval is submitted','📎 When a signed copy is uploaded']:[hm('priority-sheet')&&'⏰ 9:00 AM (Mon–Sat): your overdue tasks',hm('priority-sheet')&&'📋 5:00 PM (Mon–Sat): tasks not updated today',(hm('approval-notes')||hm('price-approval'))&&'✅ When your approval note or price approval is approved, returned or rejected',hm('working-sheets')&&'📑 When a new working sheet is sent to you'].filter(Boolean);
  const supported='serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
  let sub=null;try{sub=await pushSub();}catch(e){}
  const st=await api('GET','/api/push/status').catch(()=>({devices:0}));
@@ -420,14 +422,18 @@ function homeView(v,m){
  const soon=open.filter(t=>t.tcd&&t.tcd>=today()&&t.tcd<=in7).sort((a,b)=>a.tcd.localeCompare(b.tcd));
  const upd=open.filter(updToday).length;const notUpd=open.length-upd;
  const pctU=open.length?Math.round(upd*100/open.length):0;
+ // working sheets (open ones)
+ const wsl=has('working-sheets')&&WSV&&WSV.list?WSV.list.filter(w=>w.status==='open'):null;
+ const wsPend=wsl?wsl.filter(w=>w.rows&&w.done<w.rows):[];
  const tile=(ic,n,l,sub,go,tone)=>`<div class="dk ${tone||''} ${go?'click':''}" ${go?`data-go="${go}"`:''}><div class="ic">${ic}</div><div><div class="n">${n}</div><div class="l">${l}</div>${sub?`<div class="s">${sub}</div>`:''}</div></div>`;
  const tiles=[];
  if(has('approval-notes'))tiles.push(tile('📝',nPend.length,admin?'Approval notes to approve':'Approval notes pending',nVal?`USD ${money(nVal)}`:'nothing waiting','#dsN',nPend.length?'warn':'ok'));
  if(has('price-approval'))tiles.push(tile('💲',PAV.list?pPend.length:'…',admin?'Price approvals to approve':'Price approvals pending',PAV.list?(pVal?`$ ${paFmt(pVal,0)} business`:'nothing waiting'):'loading','#dsP',pPend.length?'warn':'ok'));
  if(m.manage||admin){const f=nFin.length+pFin.length;tiles.push(tile('✍️',PAV.list||!has('price-approval')?f:'…','Awaiting final sign-off','sign & upload scan',f?'#dsN':'',f?'info':'ok'));}
- else{const r=nRet.length+pRet.length;tiles.push(tile('↩️',PAV.list||!has('price-approval')?r:'…','Returned to you','for changes',r?'#dsN':'',r?'bad':'ok'));}
+ else if(has('approval-notes')||has('price-approval')){const r=nRet.length+pRet.length;tiles.push(tile('↩️',PAV.list||!has('price-approval')?r:'…','Returned to you','for changes',r?'#dsN':'',r?'bad':'ok'));}
  if(has('priority-sheet')){tiles.push(tile('⏰',od.length,'Overdue tasks',`of ${open.length} open`,'#dsT',od.length?'bad':'ok'));
   tiles.push(`<div class="dk ${pctU===100?'ok':''} click" data-go="#dsT"><div class="ic">✅</div><div style="flex:1"><div class="n">${upd}<span class="of"> / ${open.length}</span></div><div class="l">Tasks updated today</div><div class="pb"><div style="width:${pctU}%"></div></div></div></div>`);}
+ if(has('working-sheets')&&!has('priority-sheet')&&!has('approval-notes'))tiles.unshift(tile('📑',wsl?wsPend.length:'…','Working sheets to fill',wsl?(wsl.length?`${wsl.reduce((a,w)=>a+(w.rows-w.done),0)} rows still empty`:'none open'):'loading','#dsW',wsPend.length?'warn':'ok'));
  // compact rows
  const row=(o)=>`<div class="dl click" ${o.attr}><div class="dl-a">${o.badge||''}<b>${esc(o.no||'—')}</b><span class="dl-t">${esc(o.title||'')}</span></div><div class="dl-b"><span>${esc(o.where||'')}</span>${o.val?`<span class="dl-v">${o.val}</span>`:''}${o.at?`<span class="age ${ageCls(o.at)}" title="${esc(fmtT(o.at))}">${age(o.at)}</span>`:''}</div></div>`;
  const MAX=6;
@@ -453,17 +459,22 @@ function homeView(v,m){
      ${notUpd&&visibleRegions().some(r=>canWrite(r))?`<button class="btn p sm" id="dDaily" style="margin-top:10px">📝 Today's update</button>`:''}</div>
    </div></div>`:'';
  const nudge=(()=>{try{return 'Notification' in window&&'PushManager' in window&&Notification.permission==='default'&&!localStorage.getItem('ibPushNudge');}catch(e){return false;}})()||(isIOS()&&!isStandalone()&&(()=>{try{return !localStorage.getItem('ibPushNudge');}catch(e){return false;}})());
- v.innerHTML=`${nudge?`<div class="banner" id="pNudge" style="display:flex;align-items:center;gap:10px;margin-bottom:12px"><span style="font-size:20px">🔔</span><span style="flex:1"><b>Get reminders on your phone</b> – ${admin?'pending approvals every morning and as soon as something is submitted':'overdue tasks, Task Sheet updates and decisions on your requests'}.</span><button class="btn p sm" id="pNOn">Turn on</button><button class="btn sm" id="pNX">Not now</button></div>`:''}
+ const secW=has('working-sheets')?`<div class="card dsec" id="dsW"><div class="dsec-h"><h3>📑 Working Sheets</h3><span class="muted small">${wsl?`${wsl.length} open`:''}</span><a href="#working-sheets" class="small">Open all →</a></div>
+   ${!wsl?'<div class="dempty muted">Loading…</div>':wsl.length?wsl.slice(0,6).map(w=>{const p=w.rows?Math.round(w.done*100/w.rows):0;const late=w.due&&w.due<today()&&p<100;return `<div class="dl click" data-wso="${esc(w.id)}"><div class="dl-a"><b>${esc(w.title)}</b></div><div class="dl-b" style="min-width:260px"><div class="pb" style="flex:1;height:6px;background:#e8edf2;border-radius:6px;overflow:hidden"><div style="height:100%;width:${p}%;background:${p===100?'var(--ok)':'var(--teal)'}"></div></div><span><b>${w.done}</b>/${w.rows}</span>${w.due?`<span class="age ${late?'old':''}">${late?'was due ':'by '}${fmtD(w.due)}</span>`:''}</div></div>`;}).join(''):empty('No open working sheets')}</div>`:'';
+ v.innerHTML=`${nudge?`<div class="banner" id="pNudge" style="display:flex;align-items:center;gap:10px;margin-bottom:12px"><span style="font-size:20px">🔔</span><span style="flex:1"><b>Get reminders on your phone</b> – ${admin?'pending approvals every morning and as soon as something is submitted':has('priority-sheet')?'overdue tasks, Task Sheet updates and decisions on your requests':'when something new is waiting for you'}.</span><button class="btn p sm" id="pNOn">Turn on</button><button class="btn sm" id="pNX">Not now</button></div>`:''}
  <div class="dhead"><div><div class="hi">${hello}, ${esc(m.label)}</div><div class="muted small">${new Date().toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'})} · ${esc(regLabel)}</div></div></div>
  <div class="dks">${tiles.join('')}</div>
  ${secN||secP?`<div class="d2">${secN}${secP}</div>`:''}
- ${secT}`;
+ ${secT}
+ ${secW}`;
  v.querySelectorAll('[data-go]').forEach(e=>e.onclick=()=>{const t=v.querySelector(e.dataset.go);if(t)t.scrollIntoView({behavior:'smooth',block:'start'});});
  v.querySelectorAll('[data-note]').forEach(e=>e.onclick=()=>openNote(e.dataset.note));
  v.querySelectorAll('[data-pa]').forEach(e=>e.onclick=()=>{PAV.kind=e.dataset.pak;PAV.mode='list';PAV.openId=e.dataset.pa;location.hash='price-approval';});
  v.querySelectorAll('[data-nst]').forEach(e=>e.onclick=()=>{noteFilter.status=e.dataset.nst;location.hash='approval-notes';});
  v.querySelectorAll('[data-pkind]').forEach(e=>e.onclick=()=>{PAV.kind=e.dataset.pkind;PAV.mode='list';location.hash='price-approval';});
  v.querySelectorAll('[data-task]').forEach(e=>e.onclick=()=>openTask(e.dataset.task));
+ v.querySelectorAll('[data-wso]').forEach(e=>e.onclick=()=>{WSV.open=e.dataset.wso;WSV.sheet=null;location.hash='working-sheets';});
+ if(has('working-sheets')&&!wsl&&WSV&&!WSV.loading){if(WSV.who!==m.id)WSV={who:m.id,list:null,open:null,sheet:null,f:{region:'ALL',country:'ALL',show:'all',q:''},cf:{},sort:null,dirty:{},lim:200,loading:false};wsLoadList().then(()=>{if(S.route==='home')render();});}
  const dd=$('#dDaily');if(dd)dd.onclick=dailyUpdate;
  const pn=$('#pNOn');if(pn)pn.onclick=pushDialog;const px=$('#pNX');if(px)px.onclick=()=>{try{localStorage.setItem('ibPushNudge','1');}catch(e){}$('#pNudge').remove();};
  if(has('price-approval')&&!homeView.loading&&(!PAV.list||!homeView.fresh)){homeView.loading=true;paLoad(true).then(()=>{homeView.fresh=true;homeView.loading=false;if(S.route==='home')render();}).catch(()=>{homeView.loading=false;});}
@@ -1408,8 +1419,10 @@ function wsSheetView(v,m){
  // displayed value of a cell (formulas calculated) – used by column filters and sorting
  const fullC=new Map();const dfull=r=>{let x=fullC.get(r.id);if(!x){x=cols.some(c=>c.f)?wsRowC(cols,cols.map((_,j)=>val(r,j)),r):cols.map((_,j)=>val(r,j));fullC.set(r.id,x);}return x;};
  // total rows inside the data (e.g. "Total" under each country): calculated from the rows they add up, never edited, not in Σ
- const isTot=r=>!!(window.WSE&&WSE.isTotalRow&&WSE.isTotalRow(cols,r,W));const hasTot=W.rows.some(isTot);
- let TV=new Map();const calcTV=shown=>{TV=new Map();if(!hasTot)return;const t=WSE.calcTotals(cols,W.rows,dfull,W,shown||null);if(t.vals)W.rows.forEach((r,k)=>{if(t.isT[k])TV.set(r.id,t.vals[k]);});};calcTV(null);
+ const isTot=r=>!!(window.WSE&&WSE.isTotalRow&&WSE.isTotalRow(cols,r,W));
+ // in a row the team added, every column without a formula can be filled (Country / Region are set when adding)
+ const wsFree=(r,i)=>!(r.fx&&r.fx[i]!==undefined)&&i!==W.countryCol&&i!==W.regionCol&&!cols[i].f;const hasTot=W.rows.some(isTot);
+ let TV=new Map();const calcTV=shown=>{TV=new Map();if(!hasTot)return;const t=WSE.calcTotals(cols,W.rows,dfull,W,shown||null);if(t.vals)t.rows.forEach((r,k)=>{if(t.isT[k])TV.set(r.id,t.vals[k]);});};calcTV(null);
  const full=r=>TV.get(r.id)||dfull(r);
  const disp=(r,i)=>{const x=full(r)[i];const s_=wsShow(cols[i],x);return s_===''?'(Blanks)':s_;};
  const cfKeys=Object.keys(WSV.cf).filter(k=>WSV.cf[k]&&WSV.cf[k].length!==undefined);
@@ -1451,20 +1464,40 @@ function wsSheetView(v,m){
   ${cfKeys.length||WSV.sort?`<button class="btn sm d" id="wsClrF">✕ Clear column filters${cfKeys.length?` (${cfKeys.length})`:''}${WSV.sort?' & sort':''}</button>`:''}
   <span class="sp"></span><span class="muted small">${rows.length} rows</span>
   <button class="btn sm" id="wsX">⬇ Excel</button>
-  ${canEdit?`<button class="btn p sm" id="wsSave" ${nd?'':'disabled'}>💾 Save changes${nd?` (${nd})`:''}</button>`:''}
+  ${canEdit?`<button class="btn sm" id="wsAdd" title="Add a row at the end of the sheet if something is missing">＋ Add row</button><button class="btn p sm" id="wsSave" ${nd?'':'disabled'}>💾 Save changes${nd?` (${nd})`:''}</button>`:''}
  </div></div>
  <div class="tbl" data-ws="${esc(W.id)}" style="max-height:64vh"><table class="ws"><thead><tr><th>#</th>${regions.length>1?'<th>Region</th>':''}${cols.map((c,i)=>{const on=WSV.cf[i]&&WSV.cf[i].length!==undefined;const so=WSV.sort&&WSV.sort.i===i?(WSV.sort.dir>0?' ▲':' ▼'):'';return `<th data-ci="${i}" style="${c.e?'background:var(--teal);color:#fff':c.f?'background:#ebe6f5':''};white-space:nowrap" title="${c.e?'To be filled':c.f?'Calculated automatically':''}">${esc(c.n)}${c.e?' ✎':c.f?' ƒ':''}${so} <button class="wsfb" data-cf="${i}" title="Filter / sort this column" style="border:1px solid ${on?'#f39c12':'#c9d3dd'};background:${on?'#f39c12':'#fff'};color:${on?'#fff':'#41566b'};border-radius:4px;font-size:10px;padding:0 4px;margin-left:4px;cursor:pointer;line-height:16px">▾</button></th>`;}).join('')}<th>Updated</th></tr></thead><tbody>
- ${rows.slice(0,WSV.lim).map((r,ix)=>isTot(r)?wsTotRow(r,ix):`<tr data-rid="${r.id}">${`<td class="small muted">${ix+1}</td>`}${regions.length>1?`<td class="small">${esc(r.region)}</td>`:''}${cols.map((c,i)=>{const x=val(r,i);const dirty=(r.id+':'+i) in WSV.dirty;
-   if(c.e&&canEdit)return `<td style="padding:2px;background:${dirty?'#fff4d6':wsFilledV(x)?'#eef8f6':'#fff'}"><input data-wr="${r.id}" data-wi="${i}" ${wsDateCol(c.n)?'type="date"':''} value="${esc(x===undefined?'':String(x))}" style="width:100%;min-width:${wsDateCol(c.n)?130:150}px;border:1px solid ${wsFilledV(x)?'#cfe6e1':'#f0c36d'};border-radius:5px;padding:5px 6px;font:inherit;background:transparent"></td>`;
+ ${rows.slice(0,WSV.lim).map((r,ix)=>isTot(r)?wsTotRow(r,ix):`<tr data-rid="${r.id}">${r.added?`<td class="small" style="background:#ddebf7;white-space:nowrap" title="Row added by ${esc(r.added)}">${ix+1} <b style="color:#2e6da4">＋</b>${canEdit&&(admin||r.added===m.id)?` <button class="btn sm" data-wdel="${r.id}" title="Remove this added row" style="padding:0 5px">✕</button>`:''}</td>`:`<td class="small muted">${ix+1}</td>`}${regions.length>1?`<td class="small">${esc(r.region)}</td>`:''}${cols.map((c,i)=>{const x=val(r,i);const dirty=(r.id+':'+i) in WSV.dirty;
+   if((c.e||(r.added&&wsFree(r,i)))&&canEdit)return `<td style="padding:2px;background:${dirty?'#fff4d6':r.added?'#eef4fb':wsFilledV(x)?'#eef8f6':'#fff'}"><input data-wr="${r.id}" data-wi="${i}" ${wsDateCol(c.n)?'type="date"':''} value="${esc(x===undefined?'':String(x))}" style="width:100%;min-width:${wsDateCol(c.n)?130:150}px;border:1px solid ${wsFilledV(x)?'#cfe6e1':'#f0c36d'};border-radius:5px;padding:5px 6px;font:inherit;background:transparent"></td>`;
    if(c.f&&!c.e){const fx=wsRowC(cols,cols.map((_,j)=>val(r,j)),r)[i];const ft=(r.fx&&r.fx[i])||(typeof c.f==='string'?c.f:'');return `<td class="small" data-wf="${r.id}:${i}" style="background:#f6f4fb;text-align:right" title="${ft?'Formula: ='+esc(String(ft).replace(/\[\[(\d+)\]\]/g,(m,k)=>'col '+(+k+1))):'Calculated'}">${esc(wsShow(c,fx))}</td>`;}
    return `<td class="small" style="${c.e?'background:#eef8f6':''};${typeof x==='number'?'text-align:right':''}">${esc(wsShow(c,x))}</td>`;}).join('')}
   <td class="small muted" style="white-space:nowrap">${r.by?esc(r.by)+'<br>'+fmtD(String(r.at).slice(0,10)):''}</td></tr>`).join('')}
  ${!rows.length?`<tr><td colspan="${cols.length+3}" class="muted" style="text-align:center;padding:24px">No rows match.</td></tr>`:''}
  </tbody>${rows.length?`<tfoot><tr>${wsTotHtml()}</tr></tfoot>`:''}</table></div>
  ${rows.length>WSV.lim?`<div style="text-align:center;margin-top:10px"><button class="btn sm" id="wsMore">Show ${Math.min(200,rows.length-WSV.lim)} more of ${rows.length-WSV.lim} remaining</button></div>`:''}`;
- {const t=v.querySelector('.tbl');if(t){if(pos){t.scrollTop=pos.t;t.scrollLeft=pos.l;}t.onscroll=()=>{WSV.pos={id:W.id,t:t.scrollTop,l:t.scrollLeft,y:window.scrollY};};}if(pos)window.scrollTo(window.scrollX,pos.y);}
+ {const t=v.querySelector('.tbl');if(t&&WSV.toEnd){WSV.toEnd=false;const last=[...t.querySelectorAll('tr[data-rid]')].filter(x=>x.querySelector('[data-wdel]')||x.querySelector('td[title^="Row added"]')).pop();if(last){t.scrollTop=last.offsetTop-t.clientHeight/2;}}else if(t&&pos){t.scrollTop=pos.t;t.scrollLeft=pos.l;}if(t)t.onscroll=()=>{WSV.pos={id:W.id,t:t.scrollTop,l:t.scrollLeft,y:window.scrollY};};if(t&&pos)window.scrollTo(window.scrollX,pos.y);}
  if(foc){const inp=v.querySelector(`[data-wr="${CSS.escape(foc.r)}"][data-wi="${CSS.escape(foc.i)}"]`);if(inp){inp.focus({preventScroll:true});if(foc.s!=null)try{inp.setSelectionRange(foc.s,foc.s);}catch(e){}}}
- const rer=()=>wsSheetView(v,m);const rerTop=()=>{WSV.toTop=true;rer();}; // filters: back to the first matching row, same columns in view
+ const rer=()=>wsSheetView(v,m);
+ const reload=bottom=>{WSV.sheet=null;if(bottom){WSV.lim=1e6;WSV.toEnd=true;}wsSheetView(v,m);};
+ const ab=$('#wsAdd');if(ab)ab.onclick=()=>{
+  if(Object.keys(WSV.dirty).length){toast('Please save your changes first',true);return;}
+  const allR=admin||!!S.user.wsAll;
+  const ctys=Object.entries(S.settings.countries||{}).filter(([c,rg])=>allR?true:canWrite(rg)).sort((a,b)=>a[1].localeCompare(b[1])||a[0].localeCompare(b[0]));
+  const byR={};ctys.forEach(([c,rg])=>(byR[rg]=byR[rg]||[]).push(c));
+  const fields=cols.map((c,i)=>({c,i})).filter(({c,i})=>i!==W.countryCol&&i!==W.regionCol&&(c.e||!c.f));
+  const {el,close}=modal(`<h3 style="margin-top:0">＋ Add a row</h3><p class="muted small" style="margin-top:-6px">The row is added at the end of the sheet with the same formulas as the rows above, and shows in the admin's full sheet and Excel download (in blue).</p>
+   <div class="fg">${W.countryCol>=0?`<label class="f w2">Country<select id="naC"><option value="">— choose —</option>${Object.keys(byR).sort().map(rg=>`<optgroup label="${esc(rg)}">${byR[rg].map(c=>`<option>${esc(c)}</option>`).join('')}</optgroup>`).join('')}</select></label>`
+     :`<label class="f w2">Region<select id="naR">${(allR?S.settings.regions:visibleRegions().filter(canWrite)).map(rg=>`<option>${esc(rg)}</option>`).join('')}</select></label>`}
+   ${fields.map(({c,i})=>`<label class="f w2">${esc(c.n.replace(/\n/g,' '))}${c.e?' <span class="muted" style="font-weight:400">(to fill)</span>':''}<input data-na="${i}" ${wsDateCol(c.n)?'type="date"':''}></label>`).join('')}</div>
+   <div class="row" style="margin-top:14px"><span class="sp"></span><button class="btn" id="naX">Cancel</button><button class="btn p" id="naOk">Add row</button></div>`,true);
+  el.querySelector('#naX').onclick=close;
+  el.querySelector('#naOk').onclick=async()=>{const vv={};el.querySelectorAll('[data-na]').forEach(x=>{if(x.value.trim())vv[x.dataset.na]=x.value.trim();});
+   const body={v:vv};if(W.countryCol>=0){body.country=el.querySelector('#naC').value;if(!body.country){toast('Choose the country',true);return;}}else body.region=el.querySelector('#naR').value;
+   const b=el.querySelector('#naOk');b.disabled=true;
+   try{await api('POST',`/api/worksheets/${W.id}/rows`,body);WSV.sheet=null;WSV.lim=1e6;WSV.toEnd=true;close();toast('Row added at the end of the sheet');}catch(e){toast(e.message,true);b.disabled=false;}};
+ };
+ v.querySelectorAll('[data-wdel]').forEach(b=>b.onclick=async e=>{e.stopPropagation();if(!confirm('Remove this added row?'))return;try{await api('DELETE',`/api/worksheets/${W.id}/rows/${b.dataset.wdel}`);toast('Row removed');reload();}catch(er){toast(er.message,true);}});
+ const rerTop=()=>{WSV.toTop=true;rer();}; // filters: back to the first matching row, same columns in view
  $('#wsBack').onclick=()=>{if(Object.keys(WSV.dirty).length&&!confirm('You have unsaved changes. Leave without saving?'))return;WSV.open=null;WSV.sheet=null;WSV.dirty={};WSV.pos=null;WSV.foc=null;wsLoadList().then(()=>wsView(v,m));};
  const r1=$('#wsReg');if(r1)r1.onchange=e=>{WSV.f.region=e.target.value;WSV.f.country='ALL';WSV.lim=200;rerTop();};
  $('#wsCty').onchange=e=>{WSV.f.country=e.target.value;WSV.lim=200;rerTop();};
@@ -1887,13 +1920,23 @@ ${PAE.kindOf(x)==='change'?`  <div class="tbl" style="margin-top:10px"><table><t
 
 /* ---------- login IDs (super-admin) ---------- */
 function showCreds(items,title){
- const text=items.map(i=>`${i.region||'All regions (Admin)'}\tLogin ID: ${i.loginId}\tPassword: ${i.password}`).join('\n');
+ // a ready-to-send message per login: site address, Login ID and password
+ const site=location.origin+'/';
+ const msg=i=>`Aculife-IB Portal\nSite: ${site}\nLogin ID: ${i.loginId}\nPassword: ${i.password}${i.region?`\nRegion: ${i.region}`:''}${i.pages&&i.pages!=='All pages'?`\nPages: ${i.pages}`:''}\n\nPlease change your password after signing in (Change password, at the bottom of the menu).`;
+ const all=items.map(msg).join('\n\n— — —\n\n');
+ const copy=async t=>{try{await navigator.clipboard.writeText(t);toast('Copied – paste it in WhatsApp, email or SMS');}catch(e){const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');toast('Copied');}catch(x){toast('Select the text and copy it',true);}ta.remove();}};
+ const canShare=!!navigator.share;
  const {el,close}=modal(`<h3>${esc(title)}</h3>
- <div class="banner">Copy these now and share each region's ID & password only with that region. Passwords are stored encrypted and cannot be shown again (you can reset them anytime).</div>
- <div class="tbl"><table><thead><tr><th>Region</th><th>Login ID</th><th>Password</th></tr></thead><tbody>${items.map(i=>`<tr><td>${esc(i.region||'All regions (Admin)')}</td><td><b>${esc(i.loginId)}</b></td><td style="font-family:monospace;font-size:14px">${esc(i.password)}</td></tr>`).join('')}</tbody></table></div>
- <div class="row" style="margin-top:14px"><span class="sp"></span><button class="btn" id="cp">Copy all</button><button class="btn p" id="ok">Done</button></div>`);
+ <div class="banner">Copy now and send each login only to its user. Passwords are stored encrypted and cannot be shown again – if one is lost, use <b>Reset password</b> to get a new one.</div>
+ <div class="tbl"><table><thead><tr><th>Region</th><th>Login ID</th><th>Password</th><th></th></tr></thead><tbody>${items.map((i,k)=>`<tr><td>${esc(i.region||'All regions (Admin)')}</td><td><b>${esc(i.loginId)}</b></td><td style="font-family:monospace;font-size:14px">${esc(i.password)}</td>
+  <td style="white-space:nowrap"><button class="btn sm p" data-cpy="${k}">📋 Copy</button>${canShare?` <button class="btn sm" data-shr="${k}">Share</button>`:''}</td></tr>`).join('')}</tbody></table></div>
+ <div class="small muted" style="margin-top:10px">What gets copied:</div>
+ <pre style="background:#f6f9fb;border:1px solid var(--line);border-radius:8px;padding:10px;font-size:12.5px;white-space:pre-wrap;margin:4px 0 0">${esc(msg(items[0]))}</pre>
+ <div class="row" style="margin-top:14px"><span class="sp"></span>${items.length>1?'<button class="btn" id="cp">📋 Copy all</button>':''}<button class="btn p" id="ok">Done</button></div>`,true);
  el.querySelector('#ok').onclick=close;
- el.querySelector('#cp').onclick=async()=>{try{await navigator.clipboard.writeText(text);toast('Copied');}catch(e){toast('Select and copy the table instead',true);}};
+ const ca=el.querySelector('#cp');if(ca)ca.onclick=()=>copy(all);
+ el.querySelectorAll('[data-cpy]').forEach(b=>b.onclick=()=>copy(msg(items[+b.dataset.cpy])));
+ el.querySelectorAll('[data-shr]').forEach(b=>b.onclick=async()=>{try{await navigator.share({title:'Aculife-IB Portal login',text:msg(items[+b.dataset.shr])});}catch(e){}});
 }
 async function accessView(v){
  const regs=S.settings.regions||[];
@@ -1902,19 +1945,24 @@ async function accessView(v){
  const missing=regs.filter(r=>!users.some(a=>a.role==='region'&&(a.regions&&a.regions.length?a.regions:[a.region]).includes(r)));
  const regsOf=a=>a.regions&&a.regions.length?a.regions:[a.region].filter(Boolean);
  const regPick=(sel,id)=>`<div id="${id}" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:4px 12px;border:1px solid var(--line);border-radius:6px;padding:8px;max-height:220px;overflow:auto">${regs.map(r=>`<label style="display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" value="${esc(r)}" ${sel.includes(r)?'checked':''}> ${esc(r)}</label>`).join('')}</div>`;
+ const modPick=(sel,id,wsAll)=>`<div id="${id}" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:4px 12px;border:1px solid var(--line);border-radius:6px;padding:8px">${MODULES.map(x=>`<label style="display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" value="${x.id}" ${!sel||!sel.length||sel.includes(x.id)?'checked':''}> ${x.ic} ${esc(x.name)}</label>`).join('')}</div>
+   <div class="small" style="margin-top:4px">Quick choice: <a href="#" data-mq="all">All pages</a> · <a href="#" data-mq="working-sheets">Working Sheets only</a></div>
+   <label class="small" style="display:flex;gap:6px;align-items:flex-start;margin-top:10px;font-weight:400"><input type="checkbox" id="${id}-all" ${wsAll?'checked':''}><span><b>📑 Working Sheets – full sheet:</b> this login sees and fills <b>all regions' rows</b> (not only its own regions). Other pages still show only its own regions.</span></label>`;
+ const modWire=(el,id)=>el.querySelectorAll('[data-mq]').forEach(a=>a.onclick=e=>{e.preventDefault();el.querySelectorAll(`#${id} input`).forEach(i=>{i.checked=a.dataset.mq==='all'||i.value===a.dataset.mq;});});
+ const modsTicked=(el,id)=>[...el.querySelectorAll(`#${id} input:checked`)].map(x=>x.value);
  const roleLbl={super:'<span class="chip" style="background:var(--navy);color:#fff">Super-admin – final approval</span>',admin:'<span class="chip teal">Admin – approves</span>',region:'Region user',stericon:'<span class="chip" style="background:#e8f6f3;color:#117a65">Stericon – sales, own notes & tasks</span>'};
  v.innerHTML=`
  <div class="banner">Each region signs in with its own <b>Login ID and password</b> and sees and fills only its own region's data. <b>Admin</b> IDs see all regions and approve requests. Only the <b>super-admin</b> manages Login IDs and records the CEO's final approval.</div>
  <div class="card" style="margin-bottom:16px"><div class="row"><h2 style="margin:0;flex:1">Login IDs (${users.length})</h2>
   ${missing.length?`<button class="btn p" id="genAll">Create IDs for ${missing.length} region${missing.length>1?'s':''} without one</button>`:''}
   <button class="btn" id="addAcc">+ Add login ID</button></div>
-  <div class="tbl" style="margin-top:14px"><table><thead><tr><th>Login ID</th><th>Name / user</th><th>Role</th><th>Region</th><th>Status</th><th title="Phones / computers with reminders turned on">🔔 Reminders</th><th>Created</th><th></th></tr></thead><tbody>
-  ${users.map(a=>`<tr data-uid="${a.id}"><td><b>${esc(a.loginId)}</b></td><td>${esc(a.name)}</td><td>${roleLbl[a.role]||esc(a.role)}</td><td>${a.role==='region'?esc(regsOf(a).join(', ')):'All regions'}</td><td>${a.active===false?'<span class="st Rejected">Disabled</span>':'<span class="st Approved">Active</span>'}</td><td class="small">${a.devices?`🔔 ${a.devices} device${a.devices>1?'s':''}`:'<span class="muted">off</span>'}</td><td class="small muted">${a.createdAt?fmtD(String(a.createdAt).slice(0,10)):''}</td>
-   <td style="white-space:nowrap">${a.role==='super'?'<span class="muted small">Use “Change password”</span>':`${a.role==='region'?'<button class="btn sm" data-regs>Regions</button> ':''}<button class="btn sm" data-reset>Reset password</button> <button class="btn sm" data-tog>${a.active===false?'Enable':'Disable'}</button> <button class="btn sm d" data-delacc>Delete</button>`}</td></tr>`).join('')}
+  <div class="tbl" style="margin-top:14px"><table><thead><tr><th>Login ID</th><th>Name / user</th><th>Role</th><th>Region</th><th>Pages</th><th>Status</th><th title="Phones / computers with reminders turned on">🔔 Reminders</th><th>Created</th><th></th></tr></thead><tbody>
+  ${users.map(a=>`<tr data-uid="${a.id}"><td><b>${esc(a.loginId)}</b></td><td>${esc(a.name)}</td><td>${roleLbl[a.role]||esc(a.role)}</td><td>${a.role==='region'?esc(regsOf(a).join(', ')):'All regions'}</td><td class="small">${a.role==='region'&&a.modules&&a.modules.length?a.modules.map(x=>{const M=MODULES.find(y=>y.id===x);return M?`<span class="chip" style="margin:1px">${M.ic} ${esc(M.name)}${x==='working-sheets'&&a.wsAll?' <b>(all regions)</b>':''}</span>`:'';}).join(''):a.role==='stericon'?'<span class="muted">Sales, Notes, Tasks</span>':`<span class="muted">All pages</span>${a.wsAll?'<br><span class="chip" style="margin:1px">📑 Working Sheets <b>(all regions)</b></span>':''}`}</td><td>${a.active===false?'<span class="st Rejected">Disabled</span>':'<span class="st Approved">Active</span>'}</td><td class="small">${a.devices?`🔔 ${a.devices} device${a.devices>1?'s':''}`:'<span class="muted">off</span>'}</td><td class="small muted">${a.createdAt?fmtD(String(a.createdAt).slice(0,10)):''}</td>
+   <td style="white-space:nowrap">${a.role==='super'?'<span class="muted small">Use “Change password”</span>':`${a.role==='region'?'<button class="btn sm" data-regs>Regions</button> <button class="btn sm" data-mods>Pages</button> ':''}<button class="btn sm" data-reset>Reset password</button> <button class="btn sm" data-tog>${a.active===false?'Enable':'Disable'}</button> <button class="btn sm d" data-delacc>Delete</button>`}</td></tr>`).join('')}
   </tbody></table></div></div>
  <div class="card"><h2>Approval matrix</h2>
   <table style="max-width:760px"><tr><td style="padding:6px 0;width:200px"><b>Approval Note</b></td><td>Raised by Region user → Approved / Returned / Rejected by Admin → printed → CEO signs on paper → Final approval recorded by Super-admin</td></tr>
-  <tr><td style="padding:6px 0"><b>Price Approval</b></td><td class="muted">Same matrix — will be enabled once the format is shared</td></tr>
+  <tr><td style="padding:6px 0"><b>Price Approval</b></td><td>Trade, Price Change, Tender and Tender with Commission – raised by Region user → Approved / Returned / Rejected by Admin → printed and signed → Final approval by Admin, signed scan uploaded</td></tr>
   <tr><td style="padding:6px 0"><b>Task Sheet</b></td><td>Filled and updated by each Region user; Admin sees all regions</td></tr>
   <tr><td style="padding:6px 0"><b>Working Sheets</b></td><td>Uploaded by ADMIN only; each region sees and fills only its own countries' rows; Admin sees all regions and progress</td></tr>
   <tr><td style="padding:6px 0"><b>Field Work</b></td><td>Each user logs own meetings for their region's countries; edit by the person who entered it or Admin; Admin sees all regions. Meetings entered by an Admin are admin-only (region users cannot see them)</td></tr></table></div>`;
@@ -1924,14 +1972,15 @@ async function accessView(v){
    <label class="f w2">Login ID<input id="aid" placeholder="e.g. IB-UPPERLATAM-2" style="text-transform:uppercase"></label>
    <label class="f w2">Name / user<input id="anm" placeholder="e.g. Lekhpal – Upper LATAM"></label>
    <label class="f w2">Role<select id="arl"><option value="region">Region user (raises & fills data)</option><option value="admin">Admin (all regions, approves)</option><option value="stericon">Stericon (global Stericon sales + own Approval Notes & Task Sheet)</option></select></label>
-   <div class="f w4" id="argw" style="font-size:12.5px;font-weight:600;color:#3d4957">Region(s) – tick one or more; the login sees and fills data for all ticked regions${regPick([],'arg')}</div>
+   <div class="f w4" id="argw" style="font-size:12.5px;font-weight:600;color:#3d4957">Region(s) – tick one or more; the login sees and fills data for all ticked regions${regPick([],'arg')}
+    <div style="margin-top:12px">Pages this login can use – untick what it should not see${modPick(null,'amd')}</div></div>
    <label class="f w4">Password <span class="muted" style="font-weight:400">— leave blank to generate one (min 8 characters)</span><input id="apw" type="text"></label></div>
    <div class="row" style="margin-top:16px"><span class="sp"></span><button class="btn" id="cx">Cancel</button><button class="btn p" id="sv">Create</button></div>`);
   const rl=el.querySelector('#arl'),rgw=el.querySelector('#argw');rl.onchange=()=>{rgw.style.display=rl.value==='region'?'':'none';};
-  const ticked=()=>[...el.querySelectorAll('#arg input:checked')].map(x=>x.value);
+  const ticked=()=>[...el.querySelectorAll('#arg input:checked')].map(x=>x.value);modWire(el,'amd');
   el.querySelector('#cx').onclick=close;
   el.querySelector('#sv').onclick=async()=>{
-   try{const out=await api('POST','/api/users',{loginId:el.querySelector('#aid').value,name:el.querySelector('#anm').value,role:rl.value,regions:ticked(),password:el.querySelector('#apw').value});
+   try{const out=await api('POST','/api/users',{loginId:el.querySelector('#aid').value,name:el.querySelector('#anm').value,role:rl.value,regions:ticked(),modules:rl.value==='region'?modsTicked(el,'amd'):undefined,wsAll:rl.value==='region'&&el.querySelector('#amd-all').checked,password:el.querySelector('#apw').value});
     el.remove();modalOpen=false;showCreds([out],'Login ID created');}catch(e){toast(e.message,true);}
   };
  };
@@ -1944,6 +1993,12 @@ async function accessView(v){
    el.querySelector('#cx').onclick=close;
    el.querySelector('#sv').onclick=async()=>{const list=[...el.querySelectorAll('#erg input:checked')].map(x=>x.value);if(!list.length){toast('Tick at least one region',true);return;}
     if(await safe(api('PUT',`/api/users/${id}`,{regions:list}),'Regions updated')){el.remove();modalOpen=false;render();}};};
+  const mb=tr.querySelector('[data-mods]');if(mb)mb.onclick=()=>{
+   const {el,close}=modal(`<h3>Pages for ${esc(a.loginId)}</h3><p class="muted small">Tick the pages this login can see and use – for example only <b>Working Sheets</b>. It still sees only its own regions' data. The change applies the next time the user loads a page.</p>${modPick(a.modules,'emd',a.wsAll)}
+    <div class="row" style="margin-top:16px"><span class="sp"></span><button class="btn" id="cx">Cancel</button><button class="btn p" id="sv">Save</button></div>`);
+   modWire(el,'emd');el.querySelector('#cx').onclick=close;
+   el.querySelector('#sv').onclick=async()=>{const list=modsTicked(el,'emd');if(!list.length){toast('Tick at least one page',true);return;}
+    if(await safe(api('PUT',`/api/users/${id}`,{modules:list,wsAll:el.querySelector('#emd-all').checked}),'Pages updated')){el.remove();modalOpen=false;render();}};};
   rs.onclick=async()=>{try{const out=await api('POST',`/api/users/${id}/reset`);showCreds([out],'New password');}catch(e){toast(e.message,true);}};
   tr.querySelector('[data-tog]').onclick=async()=>{if(await safe(api('PUT',`/api/users/${id}`,{active:a.active===false}),'Updated'))render();};
   const d=tr.querySelector('[data-delacc]');d.onclick=async()=>{if(d.dataset.sure){if(await safe(api('DELETE',`/api/users/${id}`),'Login ID deleted'))render();}else{d.dataset.sure=1;d.textContent='Confirm delete';}};

@@ -226,21 +226,30 @@
   const RNG1 = /^\$?([A-Z]{1,3})\$?(\d+):\$?([A-Z]{1,3})\$?(\d+)$/;
   const nOf = x => (typeof x === 'number' ? x : filled(x) && !isNaN(Number(String(x).replace(/,/g, ''))) ? Number(String(x).replace(/,/g, '')) : NaN);
   function splitArgs(s) { const a = []; let dep = 0, q = false, cur = ''; for (const ch of s) { if (ch === '"') q = !q; if (!q) { if (ch === '(') dep++; else if (ch === ')') dep--; else if (ch === ',' && dep === 0) { a.push(cur.trim()); cur = ''; continue; } } cur += ch; } a.push(cur.trim()); return a; }
+  /* Rows the team added at the end ("+ Add row"): they keep the formulas of the row they were copied from (r.or is
+     that row) and sit after the last row of the sheet's body – before closing summary lines such as "SELECTED TOTAL".
+     orderKeys gives every row its place: real rows their original row number, added rows a number just after it. */
+  function orderKeys(cols, rows, meta) {
+    let base = 0; rows.forEach(r => { if (!r.added && r.or && !isSummaryRow(cols, r, meta)) base = Math.max(base, +r.or); });
+    let j = 0; return rows.map((r, k) => (r.added ? base + 0.5 + (j++) * 1e-4 : (+r.or || k + 2)));
+  }
+  function sortRows(cols, rows, meta) { const k = orderKeys(cols, rows, meta); return rows.map((r, i) => [k[i], i, r]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]); }
   /* values of all rows with the total rows worked out. `shown` (a Set of rows, optional) = rows visible under the
      current filters: SUBTOTAL and "visible only" SUMIFS then count only those, as in Excel with a filter. */
   function calcTotals(cols, rows, fullOf, meta, shown) {
     const isT = rows.map(r => isTotalRow(cols, r, meta));
     if (!isT.some(Boolean)) return { isT, vals: null };
-    const ors = rows.map((r, k) => +r.or || k + 2);
+    rows = sortRows(cols, rows, meta); const ors = orderKeys(cols, rows, meta);
     const vals = rows.map((r, k) => (isT[k] ? (r.d || []).slice() : fullOf(r)));
     const nums = numericCols(cols, rows.filter((r, k) => !isT[k]));
     const fxs = rows.map((r, k) => (isT[k] ? totFx(cols, r, nums) : null));
     // a column holding SUBTOTAL(103,..) in the data rows marks "visible" rows
     const visCol = new Set(); for (let k = 0; k < rows.length && visCol.size < 3; k++) { if (isT[k] || !rows[k].fx) continue; for (const [i, f] of Object.entries(rows[k].fx)) if (/^\s*=?\s*SUBTOTAL\(\s*1?03\s*,/i.test(f)) visCol.add(+i); if (k > 50) break; }
-    const span = (a, b) => { let lo = 0, hi = ors.length; while (lo < hi) { const m = (lo + hi) >> 1; if (ors[m] < a) lo = m + 1; else hi = m; } const out = []; for (let m = lo; m < ors.length && ors[m] <= b; m++) out.push(m); return out; };
+    const ext = (a, b) => (a < b ? b + 0.99 : b); // a multi-row range also covers rows added right after its last row
+    const span = (a, b) => { b = ext(a, b); let lo = 0, hi = ors.length; while (lo < hi) { const m = (lo + hi) >> 1; if (ors[m] < a) lo = m + 1; else hi = m; } const out = []; for (let m = lo; m < ors.length && ors[m] <= b; m++) out.push(m); return out; };
     const rng = t => { const m = RNG1.exec(String(t).replace(/\s/g, '')); if (!m || m[1] !== m[3]) return null; return { c: colN(m[1]), a: Math.min(+m[2], +m[4]), b: Math.max(+m[2], +m[4]) }; };
     const valOf = (tok, k) => { tok = tok.trim(); if (/^"(?:[^"]|"")*"$/.test(tok)) return tok.slice(1, -1).replace(/""/g, '"'); if (/^-?\d+(\.\d+)?$/.test(tok)) return +tok;
-      const m = /^\$?([A-Z]{1,3})\$?(\d+)$/.exec(tok); if (m && +m[2] === ors[k]) return vals[k][colN(m[1])]; return undefined; };
+      const m = /^\$?([A-Z]{1,3})\$?(\d+)$/.exec(tok); if (m && +m[2] === +rows[k].or) return vals[k][colN(m[1])]; return undefined; };
     const same = (x, y) => { const nx = nOf(x), ny = nOf(y); if (!isNaN(nx) && !isNaN(ny)) return nx === ny; return String(x == null ? '' : x).trim().toLowerCase() === String(y == null ? '' : y).trim().toLowerCase(); };
     const fin = v => Math.round(v * 1e9) / 1e9;
     function agg(f, k) {
@@ -256,9 +265,9 @@
     for (let pass = 0; pass < 3; pass++) {
       rows.forEach((r, k) => { if (!isT[k]) return; const fx = fxs[k];
         for (const [i, f] of Object.entries(fx)) { const v = agg(f, k); if (v !== undefined) vals[k][+i] = v; }
-        for (let p = 0; p < 2; p++) for (const [i, f] of Object.entries(fx)) { if (agg(f, k) !== undefined) continue; const t = template(f, ors[k]); if (!t) continue; const v = evalT(t, vals[k]); if (v !== undefined) vals[k][+i] = v; } });
+        for (let p = 0; p < 2; p++) for (const [i, f] of Object.entries(fx)) { if (agg(f, k) !== undefined) continue; const t = template(f, +rows[k].or || ors[k]); if (!t) continue; const v = evalT(t, vals[k]); if (v !== undefined) vals[k][+i] = v; } });
     }
-    return { isT, vals, fxs };
+    return { isT, vals, fxs, rows };
   }
   // formula of a TOTAL row moved from row `from` to row `to`: data ranges -> new data area, same-row refs follow
   function shiftT(f, from, to, hdr, first, last) {
@@ -287,7 +296,8 @@
       let na, nb;
       if (b <= hdr) { na = a; nb = b; }
       else {
-        const lo = lowest(Math.max(a, hdr + 1), b), hi = highest(Math.max(a, hdr + 1), b);
+        const bb = a < b ? b + 0.99 : b; // a multi-row range also covers rows the team added right after its last row
+        const lo = lowest(Math.max(a, hdr + 1), bb), hi = highest(Math.max(a, hdr + 1), bb);
         if (lo === null) { lost = true; return m; }
         na = a <= hdr ? a : map.get(lo); nb = map.get(hi);
       }
@@ -319,7 +329,9 @@
     const top = meta.top || []; const T = top.length; const hdrRow = T + 1, first = T + 2, last = Math.max(first, T + 1 + rows.length);
     // where every original row goes in this download (see remap)
     const B = meta.bottom || []; const map = new Map(); let maxOr = 0;
-    rows.forEach((r, k) => { if (!r.or) r.or = hdrRow + 1 + k; map.set(+r.or, first + k); maxOr = Math.max(maxOr, +r.or); });
+    rows.forEach((r, k) => { if (!r.or) r.or = hdrRow + 1 + k; });
+    rows = sortRows(cols, rows, meta); const okeys = orderKeys(cols, rows, meta);
+    rows.forEach((r, k) => { map.set(okeys[k], first + k); if (!r.added) maxOr = Math.max(maxOr, +r.or); });
     const dataLast = first + Math.max(rows.length, 1) - 1; const bPos = [];
     B.forEach((br, j) => { const gap = j === 0 ? (br.or > maxOr && br.or - maxOr <= 3 ? br.or - maxOr : 1) : Math.max(1, Math.min(3, br.or - B[j - 1].or));
       bPos.push((j === 0 ? dataLast : bPos[j - 1]) + gap); if (br.or && !map.has(+br.or)) map.set(+br.or, bPos[j]); });
@@ -343,21 +355,24 @@
     let lost = 0;
     const TC = calcTotals(cols, rows, r => rowFull(cols, r), meta, null);
     const TOTFILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF2CC' } };
+    const ADDFILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDDEBF7' } }; // rows added by the team
     rows.forEach((r, k) => {
       const isT = TC.isT[k]; const xr = first + k; const full = isT ? TC.vals[k] : rowFull(cols, r); const fx = isT ? TC.fxs[k] : (r.fx || {});
+      // an added row's formulas point at the row they were copied from – here they must point at the added row itself
+      const rmap = r.added ? { has: n => n === +r.or || map.has(n), get: n => (n === +r.or ? xr : map.get(n)) } : map;
       const row = ws.getRow(xr);
       cols.forEach((c, i) => {
         const cell = row.getCell(i + 1); const f = fx[i];
         if (f && (!c.e || isT)) {
-          const nf = remap(f, map, hdrRow, keys, tabSet);
+          const nf = remap(f, rmap, hdrRow, keys, tabSet);
           if (nf === null) { lost++; cell.value = excelVal(full[i]); }
           else { const rv = excelVal(full[i]); cell.value = { formula: nf, result: rv === null ? undefined : rv }; }
         } else cell.value = excelVal(full[i]);
         if (cell.value instanceof Date) cell.numFmt = 'dd-mmm-yyyy';
         if (c.fmt && !(cell.value instanceof Date)) cell.numFmt = c.fmt;
-        if (isT) { cell.fill = TOTFILL; cell.font = { bold: true }; } else if (c.e) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEAF6F4' } };
+        if (isT) { cell.fill = TOTFILL; cell.font = { bold: true }; } else if (r.added) cell.fill = ADDFILL; else if (c.e) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEAF6F4' } };
       });
-      row.getCell(nC + 1).value = r.region; row.getCell(nC + 2).value = r.by || '';
+      row.getCell(nC + 1).value = r.region; row.getCell(nC + 2).value = r.added ? `${r.by || r.added} (added row)` : (r.by || '');
       if (r.at) { row.getCell(nC + 3).value = new Date(r.at); row.getCell(nC + 3).numFmt = 'dd-mmm-yyyy hh:mm'; }
       row.getCell(nC + 4).value = isT ? null : done(cols, full) ? 'Yes' : 'No';
     });
@@ -400,5 +415,5 @@
     for (let i = 0; i < Math.min(rows.length, 15); i++) if ((rows[i] || []).filter(filled).length >= 2) return i;
     return 0;
   }
-  return { colN, colL, shift, shiftT, remap, setExt, inlineExt, isTotalRow, isSummaryRow, calcTotals, totFx, numericCols, template, compile, evalT, rowFull, totals, toXlsx, guessHeader, filled, done };
+  return { colN, colL, shift, shiftT, remap, setExt, inlineExt, sortRows, orderKeys, isTotalRow, isSummaryRow, calcTotals, totFx, numericCols, template, compile, evalT, rowFull, totals, toXlsx, guessHeader, filled, done };
 });
