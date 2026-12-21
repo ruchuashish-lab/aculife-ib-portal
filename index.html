@@ -138,6 +138,27 @@ label.f textarea{min-height:90px;resize:vertical;line-height:1.5}
 .modal{background:#fff;border-radius:12px;width:min(820px,100%);padding:22px;box-shadow:0 20px 60px rgba(0,0,0,.25)}
 .modal.wide{width:min(1180px,100%)}
 .modal h3{margin:0 0 16px;font-size:17px}
+.dhead{display:flex;align-items:flex-end;justify-content:space-between;margin-bottom:14px}.dhead .hi{font-size:22px;font-weight:700;color:var(--navy)}
+.dks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:12px;margin-bottom:16px}
+.dk{display:flex;gap:12px;align-items:center;background:#fff;border:1px solid #e3e8ee;border-left:4px solid var(--teal);border-radius:12px;padding:14px 16px;box-shadow:0 1px 2px rgba(11,42,74,.04)}
+.dk.click{cursor:pointer}.dk.click:hover{box-shadow:0 4px 14px rgba(11,42,74,.10)}
+.dk .ic{font-size:24px;width:42px;height:42px;border-radius:10px;background:var(--teal-l);display:flex;align-items:center;justify-content:center;flex:none}
+.dk .n{font-size:26px;font-weight:700;color:var(--navy);line-height:1.1}.dk .n .of{font-size:15px;color:#8796a8;font-weight:600}.dk .l{font-size:13px;font-weight:600;color:var(--navy2)}.dk .s{font-size:12px;color:#7b8a9b;margin-top:1px}
+.dk.warn{border-left-color:#e0a83a}.dk.warn .ic{background:#fdf3e1}.dk.bad{border-left-color:var(--bad)}.dk.bad .ic{background:#fbe9e7}.dk.ok{border-left-color:var(--ok)}.dk.ok .ic{background:#e8f5ec}.dk.info{border-left-color:#2e86c1}.dk.info .ic{background:#e8f1fa}
+.dk .pb,.cbar .pb{height:6px;background:#e8edf2;border-radius:6px;overflow:hidden;margin-top:6px}.dk .pb div{height:100%;background:var(--teal)}
+.d2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr));gap:14px;margin-bottom:14px}
+.dsec{padding:14px 16px}.dsec-h{display:flex;align-items:center;gap:10px;margin-bottom:6px}.dsec-h h3{margin:0;font-size:16px;color:var(--navy)}.dsec-h a{margin-left:auto;color:var(--teal);font-weight:600;text-decoration:none}.dsec-h .muted{margin-left:4px}
+.dg{margin-top:8px}.dg-h{font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:#7b8a9b;margin:6px 0 4px;display:flex;align-items:center;gap:6px}.dg-h .cnt{background:#eef2f6;color:var(--navy2);border-radius:99px;padding:1px 8px;font-size:11px}
+.dl{display:flex;justify-content:space-between;gap:10px;padding:8px 10px;border-radius:8px;border:1px solid transparent}.dl:hover{background:#f6f9fb;border-color:#e6ecf1;cursor:pointer}
+.dl-a{display:flex;align-items:center;gap:8px;min-width:0}.dl-a b{white-space:nowrap;color:var(--navy)}.dl-t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#3c4a5a;font-size:13px}
+.dl-b{display:flex;align-items:center;gap:8px;flex:none;font-size:12px;color:#6b7a8b}.dl-v{font-weight:700;color:var(--navy2)}
+.age{background:#eef2f6;border-radius:99px;padding:1px 8px;font-weight:600;color:#5b6b7c}.age.mid{background:#fdf3e1;color:#b9770e}.age.old{background:#fbe9e7;color:var(--bad)}
+.kb{font-size:15px}.kinds{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;padding-top:10px;border-top:1px dashed #e3e8ee}.kinds .chip{cursor:pointer}
+.dempty{padding:16px 10px;color:var(--ok);font-weight:600}
+.dmore{display:inline-block;margin:4px 10px;font-size:12px;color:var(--teal);font-weight:600;text-decoration:none}
+.dt{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(240px,1fr);gap:18px}
+.cbar{display:grid;grid-template-columns:minmax(90px,140px) 1fr 44px;align-items:center;gap:8px;margin:5px 0;font-size:12.5px}.cbar .c{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cbar .pb{margin-top:0}.cbar .pb div{height:100%}
+@media(max-width:800px){.d2{grid-template-columns:1fr}.dt{grid-template-columns:1fr}.dl{flex-direction:column;gap:3px}.dl-a{flex-wrap:wrap}.dl-t{white-space:normal}.dks{grid-template-columns:1fr 1fr;gap:8px}.dk{padding:10px;gap:8px}.dk .ic{width:34px;height:34px;font-size:19px}.dk .n{font-size:21px}.dsec-h{flex-wrap:wrap}}
 .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--navy);color:#fff;padding:10px 18px;border-radius:8px;z-index:99;font-weight:500;box-shadow:0 6px 20px rgba(0,0,0,.2)}
 .toast.err{background:var(--bad)}
 .banner{padding:10px 14px;border-radius:8px;background:#fff8e6;border:1px solid #f3dc9d;color:#7a5a00;margin-bottom:14px;font-size:13px}
@@ -303,14 +324,14 @@ function render(){
  <aside>
   <div class="brand"><div class="mark"><div class="logo">IB</div><div><b>Aculife-IB</b><small>International Business Portal</small></div></div></div>
   <nav>
-   ${`<a href="#home" class="${S.route==='home'?'on':''}"><span class="ic">🏠</span>Dashboard ${(()=>{const c=S.notes.filter(d=>{const x=d.data();return (x.status==='Submitted'||(m.manage&&x.status==='Approved'))&&canSeeRegion(x.region);}).length;return c?`<span class="chip" style="margin-left:auto;background:#f39c12;color:#fff">${c}</span>`:''})()}</a>`}
+   ${`<a href="#home" class="${S.route==='home'?'on':''}"><span class="ic">🏠</span>Dashboard ${(()=>{const c=S.notes.filter(d=>{const x=d.data();return (x.status==='Submitted'||(m.manage&&x.status==='Approved'))&&canSeeRegion(x.region);}).length+(m.modules.includes('price-approval')&&PAV.list?PAV.list.filter(x=>(x.status==='Submitted'||(m.manage&&x.status==='Approved'))&&canSeeRegion(x.region)).length:0);return c?`<span class="chip" style="margin-left:auto;background:#f39c12;color:#fff">${c}</span>`:''})()}</a>`}
    <div class="sep">Programs</div>
    ${navMods.map(x=>`<a href="#${x.id}" class="${S.route===x.id?'on':''}"><span class="ic">${x.ic}</span>${x.name}</a>`).join('')}
    ${m.manage?`<div class="sep">Administration</div>
    <a href="#login-ids" class="${S.route==='login-ids'?'on':''}"><span class="ic">🔐</span>Login IDs & Access</a>
    <a href="#regions-setup" class="${S.route==='regions-setup'?'on':''}"><span class="ic">🌍</span>Regions & Countries</a>`:''}
   </nav>
-  <div class="who"><b>${esc(m.label)}</b><span class="small">${esc(m.id)}</span><br>${m.steri?'Stericon viewer':m.manage?'Super-admin':m.role==='Admin'?'Admin':'Region'} · ${m.role==='Admin'||m.steri?'All regions':esc(m.regions[0]||'')}<div style="margin-top:8px"><button class="btn sm" id="chpw" style="background:transparent;color:#cfe0f1;border-color:rgba(255,255,255,.2)">Change password</button> <button class="btn sm" id="logout" style="background:transparent;color:#cfe0f1;border-color:rgba(255,255,255,.2)">Sign out</button></div></div>
+  <div class="who"><b>${esc(m.label)}</b><span class="small">${esc(m.id)}</span><br>${m.steri?'Stericon viewer':m.manage?'Super-admin':m.role==='Admin'?'Admin':'Region'} · ${m.role==='Admin'||m.steri?'All regions':esc(m.regions[0]||'')}<div style="margin-top:8px"><button class="btn sm" id="pushBtn" style="background:transparent;color:#cfe0f1;border-color:rgba(255,255,255,.2);margin-bottom:6px">🔔 Phone reminders</button><br><button class="btn sm" id="chpw" style="background:transparent;color:#cfe0f1;border-color:rgba(255,255,255,.2)">Change password</button> <button class="btn sm" id="logout" style="background:transparent;color:#cfe0f1;border-color:rgba(255,255,255,.2)">Sign out</button></div></div>
  </aside>
  <main>
   <div class="top"><h1>${title}</h1>
@@ -319,6 +340,7 @@ function render(){
     ${m.regions.length>1?`<option value="ALL">All my regions</option>`:''}
     ${m.regions.map(r=>`<option ${S.region===r?'selected':''}>${esc(r)}</option>`).join('')}
    </select>`}
+   <button class="btn sm" id="pushTop" title="Phone reminders" style="padding:4px 9px">🔔</button>
    ${m.steri?`<span class="chip teal">Stericon – global</span>`:m.role==='Region'?`<span class="chip teal">${esc(m.regions.length>1?m.regions.length+' regions':m.regions[0]||'')}</span>`:`<span class="chip teal">Admin</span>`}
   </div>
   <div class="content">
@@ -327,6 +349,7 @@ function render(){
  </main></div>`;
  if(!m.regions.includes(S.region)&&S.region!=='ALL')S.region='ALL';
  if(m.regions.length===1)S.region=m.regions[0];
+ const pb=$('#pushBtn');if(pb)pb.onclick=pushDialog;const pt=$('#pushTop');if(pt)pt.onclick=pushDialog;
  const lo=$('#logout');if(lo)lo.onclick=async()=>{try{await api('POST','/api/logout');}catch(e){}S.user=null;S.loaded={};S.notes=[];S.prio=[];location.hash='home';render();};
  const cpw=$('#chpw');if(cpw)cpw.onclick=changePassword;
  const rs=$('#regionSel');if(rs){rs.value=S.region;rs.onchange=()=>{S.region=rs.value;render();};}
@@ -334,26 +357,117 @@ function render(){
  ({home:homeView,'approval-notes':notesView,'priority-sheet':prioView,'price-approval':priceView,'sales-data':salesView,'prt-data':prtView,'field-work':fwView,'working-sheets':wsView,'login-ids':accessView,'regions-setup':regionsView}[S.route])(v,m);
 }
 
-/* ---------- home ---------- */
+/* ---------- phone reminders ---------- */
+const isIOS=()=>/iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const isStandalone=()=>window.matchMedia&&matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+const keyBytes=k=>{const s=atob(k.replace(/-/g,'+').replace(/_/g,'/')+'==='.slice((k.length+3)%4));return Uint8Array.from(s,c=>c.charCodeAt(0));};
+async function pushSub(){if(!('serviceWorker' in navigator)||!('PushManager' in window))return null;const r=await navigator.serviceWorker.getRegistration();return r?r.pushManager.getSubscription():null;}
+async function pushDialog(){
+ const m=me();const admin=m.role==='Admin';
+ const what=admin?['☀️ 9:00 AM (Mon–Sat): what is pending for your approval and final sign-off','📝💲 Instantly when an approval note or price approval is submitted','📎 When a signed copy is uploaded']:['⏰ 9:00 AM (Mon–Sat): your overdue tasks','📋 5:00 PM (Mon–Sat): tasks not updated today','✅ When your approval note or price approval is approved, returned or rejected'];
+ const supported='serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+ let sub=null;try{sub=await pushSub();}catch(e){}
+ const st=await api('GET','/api/push/status').catch(()=>({devices:0}));
+ const iosHelp=isIOS()&&!isStandalone();
+ const {el,close}=modal(`<h2 style="margin-top:0">🔔 Phone reminders</h2>
+  <p class="small" style="margin-top:-4px">Reminders appear on this phone or computer like any app notification – no phone number or SMS needed.</p>
+  <div class="card" style="padding:10px 14px;margin:8px 0;background:#f6f9fb"><b class="small">You will get:</b><ul class="small" style="margin:6px 0 0 18px;padding:0">${what.map(x=>`<li style="margin:3px 0">${x}</li>`).join('')}</ul></div>
+  ${iosHelp?`<div class="banner" style="margin:10px 0"><b>On iPhone / iPad:</b> first tap <b>Share ⬆</b> → <b>Add to Home Screen</b>, open the portal from that new icon, sign in, then come back here and turn reminders on.</div>`:''}
+  ${!supported&&!iosHelp?`<div class="banner" style="margin:10px 0">This browser cannot show notifications. On Android use <b>Chrome</b>; on a computer use Chrome or Edge.</div>`:''}
+  ${supported&&!iosHelp&&Notification.permission==='denied'?`<div class="banner" style="margin:10px 0">Notifications are <b>blocked</b> for this site. Open the browser's site settings (🔒 next to the address) → Notifications → Allow, then try again.</div>`:''}
+  <div class="small" style="margin:10px 0">This device: <b id="pState">${sub?'<span style="color:var(--ok)">ON</span>':'OFF'}</b> · your devices with reminders on: <b>${st.devices}</b></div>
+  <div class="row" style="margin-top:12px;gap:8px"><span class="sp"></span><button class="btn" id="pCx">Close</button>
+   ${sub?`<button class="btn" id="pOff">Turn off on this device</button><button class="btn p" id="pTest">Send a test</button>`:(supported&&!iosHelp?`<button class="btn p" id="pOn">Turn on on this device</button>`:'')}</div>`,true);
+ el.querySelector('#pCx').onclick=close;
+ const on=el.querySelector('#pOn');if(on)on.onclick=async()=>{on.disabled=true;
+  try{if(await Notification.requestPermission()!=='granted')throw new Error('Notifications were not allowed on this device');
+   let reg=await navigator.serviceWorker.getRegistration();if(!reg)reg=await navigator.serviceWorker.register('/sw.js');reg=await navigator.serviceWorker.ready;
+   const {key}=await api('GET','/api/push/key');
+   const s=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:keyBytes(key)});
+   const j=s.toJSON();await api('POST','/api/push/subscribe',{sub:{endpoint:j.endpoint,keys:j.keys},device:(isIOS()?'iPhone/iPad':/android/i.test(navigator.userAgent)?'Android':'Computer')+' · '+(navigator.userAgent.match(/(Edg|Chrome|Firefox|Safari)\/[\d.]+/)||[''])[0]});
+   await api('POST','/api/push/test');toast('Reminders are on – a test notification was sent');close();
+  }catch(e){toast(e.message||'Could not turn on reminders',true);on.disabled=false;}};
+ const off=el.querySelector('#pOff');if(off)off.onclick=async()=>{off.disabled=true;try{const s=await pushSub();if(s){await api('POST','/api/push/unsubscribe',{endpoint:s.endpoint});await s.unsubscribe();}toast('Reminders turned off on this device');close();}catch(e){toast(e.message,true);off.disabled=false;}};
+ const te=el.querySelector('#pTest');if(te)te.onclick=async()=>{te.disabled=true;try{const j=await api('POST','/api/push/test');toast(j.sent?`Test sent to ${j.sent} device${j.sent>1?'s':''}`:'Could not deliver – turn reminders off and on again',!j.sent);}catch(e){toast(e.message,true);}te.disabled=false;};
+}
+/* ---------- home (dashboard) ---------- */
 function homeView(v,m){
- const notes=S.notes.map(d=>({id:d.id,...d.data()})).filter(n=>inScope(n.region));
- const admin=m.role==='Admin';
- const pend=notes.filter(n=>n.status==='Submitted').sort((a,b)=>String(subAt(a)).localeCompare(String(subAt(b))));
- const returned=admin?[]:notes.filter(n=>n.status==='Returned');
- const finals=m.manage?notes.filter(n=>n.status==='Approved'):[];
- const tot=pend.reduce((a,n)=>a+num(n.claimValue),0);
- const rows=list=>`<div class="tbl"><table><thead><tr><th>Program</th><th>No.</th><th>Subject</th><th>Country</th><th>Region</th><th>Raised by</th><th>Submitted on</th><th style="text-align:right">Value (USD)</th><th></th></tr></thead><tbody>
-  ${list.map(n=>`<tr class="click" data-note="${esc(n.id)}"><td><span class="chip teal">📝 Approval Note</span></td><td><b>${esc(n.no)}</b></td><td>${esc(n.subject)}</td><td>${esc(n.territory)}</td><td>${esc(n.region)}</td><td>${esc(n.preparedBy||n.createdBy)}</td><td class="small">${subAt(n)?fmtT(subAt(n)):''}</td><td style="text-align:right">${n.claimValue?money(num(n.claimValue)):''}</td><td><button class="btn sm ${admin?'p':''}">${admin&&n.status==='Submitted'?'Review':'Open'}</button></td></tr>`).join('')}
- </tbody></table></div>`;
- v.innerHTML=`
- <div class="card" style="display:flex;align-items:center;gap:18px;margin-bottom:16px">
-  <div style="font-size:34px;font-weight:700;color:var(--navy)">${pend.length}</div>
-  <div style="flex:1"><b style="font-size:15px">${admin?'Pending for my approval':'Awaiting admin approval'}</b><div class="muted small">${admin?'Requests raised by the regions':'Requests raised by your region'}${tot?` · USD ${money(tot)} in total`:''}</div></div>
- </div>
- ${pend.length?rows(pend):`<div class="card empty">✓ Nothing pending${admin?' for your approval':''}.</div>`}
- ${finals.length?`<h2 style="margin-top:22px">Approved – print, get it signed, upload the scan & record final approval (${finals.length})</h2>${rows(finals)}`:''}
- ${returned.length?`<h2 style="margin-top:22px">Returned to you for changes</h2>${rows(returned)}`:''}`;
+ const admin=m.role==='Admin';const has=id=>m.modules.includes(id);
+ const now=Date.now();const age=t=>{if(!t)return '';const d=Math.floor((now-new Date(t).getTime())/864e5);return d<=0?'today':d===1?'1 day':d+' days';};
+ const ageCls=t=>{if(!t)return '';const d=(now-new Date(t).getTime())/864e5;return d>=7?'old':d>=3?'mid':'';};
+ const hr=new Date().getHours();const hello=hr<12?'Good morning':hr<17?'Good afternoon':'Good evening';
+ const regLabel=S.region==='ALL'?(m.regions.length>1?'All my regions':(m.regions[0]||'')):S.region;
+ // approval notes
+ const notes=has('approval-notes')?S.notes.map(d=>({id:d.id,...d.data()})).filter(n=>inScope(n.region)):[];
+ const bySub=(a,b)=>String(subAt(a)).localeCompare(String(subAt(b)));
+ const nPend=notes.filter(n=>n.status==='Submitted').sort(bySub);
+ const nFin=m.manage||admin?notes.filter(n=>n.status==='Approved').sort(bySub):[];
+ const nRet=admin?[]:notes.filter(n=>n.status==='Returned').sort(bySub);
+ const nVal=nPend.reduce((a,n)=>a+num(n.claimValue),0);
+ // price approvals (loaded below)
+ const pas=has('price-approval')&&PAV.list?PAV.list.filter(x=>inScope(x.region)):[];
+ const pPend=pas.filter(x=>x.status==='Submitted').sort(bySub);
+ const pFin=m.manage||admin?pas.filter(x=>x.status==='Approved').sort(bySub):[];
+ const pRet=admin?[]:pas.filter(x=>x.status==='Returned').sort(bySub);
+ const pBiz=x=>{try{return PAE.totals(x).biz||0;}catch(e){return 0;}};
+ const pVal=pPend.reduce((a,x)=>a+pBiz(x),0);
+ // task sheet
+ const parts=has('priority-sheet')?prioScope():[];
+ const tasks=parts.flatMap(p=>p.tasks.map(t=>({...t,p})));
+ const open=tasks.filter(t=>t.status!=='Done');
+ const od=open.filter(overdue).sort((a,b)=>a.tcd.localeCompare(b.tcd));
+ const in7=new Date(now+7*864e5).toISOString().slice(0,10);
+ const soon=open.filter(t=>t.tcd&&t.tcd>=today()&&t.tcd<=in7).sort((a,b)=>a.tcd.localeCompare(b.tcd));
+ const upd=open.filter(updToday).length;const notUpd=open.length-upd;
+ const pctU=open.length?Math.round(upd*100/open.length):0;
+ const tile=(ic,n,l,sub,go,tone)=>`<div class="dk ${tone||''} ${go?'click':''}" ${go?`data-go="${go}"`:''}><div class="ic">${ic}</div><div><div class="n">${n}</div><div class="l">${l}</div>${sub?`<div class="s">${sub}</div>`:''}</div></div>`;
+ const tiles=[];
+ if(has('approval-notes'))tiles.push(tile('📝',nPend.length,admin?'Approval notes to approve':'Approval notes pending',nVal?`USD ${money(nVal)}`:'nothing waiting','#dsN',nPend.length?'warn':'ok'));
+ if(has('price-approval'))tiles.push(tile('💲',PAV.list?pPend.length:'…',admin?'Price approvals to approve':'Price approvals pending',PAV.list?(pVal?`$ ${paFmt(pVal,0)} business`:'nothing waiting'):'loading','#dsP',pPend.length?'warn':'ok'));
+ if(m.manage||admin){const f=nFin.length+pFin.length;tiles.push(tile('✍️',PAV.list||!has('price-approval')?f:'…','Awaiting final sign-off','sign & upload scan',f?'#dsN':'',f?'info':'ok'));}
+ else{const r=nRet.length+pRet.length;tiles.push(tile('↩️',PAV.list||!has('price-approval')?r:'…','Returned to you','for changes',r?'#dsN':'',r?'bad':'ok'));}
+ if(has('priority-sheet')){tiles.push(tile('⏰',od.length,'Overdue tasks',`of ${open.length} open`,'#dsT',od.length?'bad':'ok'));
+  tiles.push(`<div class="dk ${pctU===100?'ok':''} click" data-go="#dsT"><div class="ic">✅</div><div style="flex:1"><div class="n">${upd}<span class="of"> / ${open.length}</span></div><div class="l">Tasks updated today</div><div class="pb"><div style="width:${pctU}%"></div></div></div></div>`);}
+ // compact rows
+ const row=(o)=>`<div class="dl click" ${o.attr}><div class="dl-a">${o.badge||''}<b>${esc(o.no||'—')}</b><span class="dl-t">${esc(o.title||'')}</span></div><div class="dl-b"><span>${esc(o.where||'')}</span>${o.val?`<span class="dl-v">${o.val}</span>`:''}${o.at?`<span class="age ${ageCls(o.at)}" title="${esc(fmtT(o.at))}">${age(o.at)}</span>`:''}</div></div>`;
+ const MAX=6;
+ const group=(title,list,mk,more)=>list.length?`<div class="dg"><div class="dg-h">${title}<span class="cnt">${list.length}</span></div>${list.slice(0,MAX).map(mk).join('')}${list.length>MAX?`<a class="dmore" href="${more}">+ ${list.length-MAX} more →</a>`:''}</div>`:'';
+ const noteRow=n=>row({attr:`data-note="${esc(n.id)}"`,no:n.no,title:n.subject,where:[n.territory,admin&&n.region].filter(Boolean).join(' · '),val:n.claimValue?'USD '+money(num(n.claimValue)):'',at:subAt(n)});
+ const paRow=x=>{const K=PAE.KINDS[x.kind]||{};const b=pBiz(x);return row({attr:`data-pa="${esc(x.id)}" data-pak="${esc(x.kind)}"`,badge:`<span class="kb" title="${esc(K.name||'')}">${K.ic||'💲'}</span>`,no:x.no,title:[x.distributor,(x.lines||[]).map(l=>l.generic||l.brand).filter(Boolean).slice(0,2).join(', ')].filter(Boolean).join(' — '),where:[x.country,admin&&x.region].filter(Boolean).join(' · '),val:b?'$ '+paFmt(b,0):'',at:subAt(x)});};
+ const empty=t=>`<div class="dempty">✓ ${t}</div>`;
+ const secN=has('approval-notes')?`<div class="card dsec" id="dsN"><div class="dsec-h"><h3>📝 Approval Notes</h3><a href="#approval-notes" class="small">Open all →</a></div>
+   ${group(admin?'Pending your approval':'Awaiting admin approval',nPend,noteRow,'#approval-notes')}${group('Approved – awaiting final sign-off',nFin,noteRow,'#approval-notes')}${group('Returned to you for changes',nRet,noteRow,'#approval-notes')}
+   ${nPend.length+nFin.length+nRet.length?'':empty('Nothing pending')}
+   <div class="kinds">${Object.entries(NOTE_FLOW).map(([k,l])=>{const c=notes.filter(n=>n.status===k).length;return c?`<span class="chip click" data-nst="${k}"><span class="st ${esc(k)}" style="padding:0 6px">${esc(l)}</span> <b>${c}</b></span>`:'';}).join('')||'<span class="muted small">No approval notes yet</span>'}</div></div>`:'';
+ const secP=has('price-approval')?`<div class="card dsec" id="dsP"><div class="dsec-h"><h3>💲 Price Approvals</h3><a href="#price-approval" class="small">Open all →</a></div>
+   ${!PAV.list?'<div class="dempty muted">Loading…</div>':group(admin?'Pending your approval':'Awaiting admin approval',pPend,paRow,'#price-approval')+group('Approved – awaiting final sign-off',pFin,paRow,'#price-approval')+group('Returned to you for changes',pRet,paRow,'#price-approval')+(pPend.length+pFin.length+pRet.length?'':empty('Nothing pending'))}
+   ${PAV.list&&Object.keys(PAE.KINDS).length?`<div class="kinds">${Object.entries(PAE.KINDS).map(([k,K])=>{const c=pas.filter(x=>x.kind===k&&['Submitted','Approved','Returned'].includes(x.status)).length;return `<span class="chip click" data-pkind="${k}" title="${esc(K.name)}">${K.ic} ${esc(K.name.replace(/^Price Approval\s*[–-]\s*/,''))}${c?` <b>${c}</b>`:''}</span>`;}).join('')}</div>`:''}</div>`:'';
+ const taskRow=t=>`<div class="dl click" data-task="${esc(t.id)}"><div class="dl-a"><span class="pr ${esc(t.p.priority)}">${esc(t.p.priority)}</span><b>${esc(t.p.partner)}</b><span class="dl-t">${esc(t.task)}</span></div><div class="dl-b"><span>${esc(t.p.country)}</span><span class="age ${overdue(t)?'old':''}">${overdue(t)?'due '+fmtD(t.tcd):fmtD(t.tcd)}</span>${updToday(t)?'<span title="Updated today" style="color:var(--ok)">✓</span>':'<span title="Not updated today" style="color:#d68910">●</span>'}</div></div>`;
+ // per-country progress of today's updates (top countries with open tasks)
+ const byC={};open.forEach(t=>{const k=t.p.country;(byC[k]=byC[k]||{n:0,u:0});byC[k].n++;if(updToday(t))byC[k].u++;});
+ const cList=Object.entries(byC).sort((a,b)=>(a[1].u/a[1].n)-(b[1].u/b[1].n)||b[1].n-a[1].n).slice(0,8);
+ const secT=has('priority-sheet')?`<div class="card dsec" id="dsT"><div class="dsec-h"><h3>📋 Task Sheet</h3><span class="muted small">${open.length} open · ${od.length} overdue · ${soon.length} due in 7 days · ${notUpd} not updated today</span><a href="#priority-sheet" class="small">Open all →</a></div>
+   <div class="dt">
+    <div>${group('Overdue',od,taskRow,'#priority-sheet')}${group('Due in the next 7 days',soon,taskRow,'#priority-sheet')}${od.length+soon.length?'':empty(open.length?'No overdue tasks, none due this week':'No open tasks')}</div>
+    <div class="dg"><div class="dg-h">Updated today by country</div>${cList.map(([c,x])=>{const p=Math.round(x.u*100/x.n);return `<div class="cbar"><span class="c">${esc(c)}</span><div class="pb"><div style="width:${p}%;background:${p===100?'var(--ok)':p===0?'#e0a83a':'var(--teal)'}"></div></div><span class="small"><b>${x.u}</b>/${x.n}</span></div>`;}).join('')||'<div class="muted small">—</div>'}
+     ${notUpd&&visibleRegions().some(r=>canWrite(r))?`<button class="btn p sm" id="dDaily" style="margin-top:10px">📝 Today's update</button>`:''}</div>
+   </div></div>`:'';
+ const nudge=(()=>{try{return 'Notification' in window&&'PushManager' in window&&Notification.permission==='default'&&!localStorage.getItem('ibPushNudge');}catch(e){return false;}})()||(isIOS()&&!isStandalone()&&(()=>{try{return !localStorage.getItem('ibPushNudge');}catch(e){return false;}})());
+ v.innerHTML=`${nudge?`<div class="banner" id="pNudge" style="display:flex;align-items:center;gap:10px;margin-bottom:12px"><span style="font-size:20px">🔔</span><span style="flex:1"><b>Get reminders on your phone</b> – ${admin?'pending approvals every morning and as soon as something is submitted':'overdue tasks, Task Sheet updates and decisions on your requests'}.</span><button class="btn p sm" id="pNOn">Turn on</button><button class="btn sm" id="pNX">Not now</button></div>`:''}
+ <div class="dhead"><div><div class="hi">${hello}, ${esc(m.label)}</div><div class="muted small">${new Date().toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'})} · ${esc(regLabel)}</div></div></div>
+ <div class="dks">${tiles.join('')}</div>
+ ${secN||secP?`<div class="d2">${secN}${secP}</div>`:''}
+ ${secT}`;
+ v.querySelectorAll('[data-go]').forEach(e=>e.onclick=()=>{const t=v.querySelector(e.dataset.go);if(t)t.scrollIntoView({behavior:'smooth',block:'start'});});
  v.querySelectorAll('[data-note]').forEach(e=>e.onclick=()=>openNote(e.dataset.note));
+ v.querySelectorAll('[data-pa]').forEach(e=>e.onclick=()=>{PAV.kind=e.dataset.pak;PAV.mode='list';PAV.openId=e.dataset.pa;location.hash='price-approval';});
+ v.querySelectorAll('[data-nst]').forEach(e=>e.onclick=()=>{noteFilter.status=e.dataset.nst;location.hash='approval-notes';});
+ v.querySelectorAll('[data-pkind]').forEach(e=>e.onclick=()=>{PAV.kind=e.dataset.pkind;PAV.mode='list';location.hash='price-approval';});
+ v.querySelectorAll('[data-task]').forEach(e=>e.onclick=()=>openTask(e.dataset.task));
+ const dd=$('#dDaily');if(dd)dd.onclick=dailyUpdate;
+ const pn=$('#pNOn');if(pn)pn.onclick=pushDialog;const px=$('#pNX');if(px)px.onclick=()=>{try{localStorage.setItem('ibPushNudge','1');}catch(e){}$('#pNudge').remove();};
+ if(has('price-approval')&&!homeView.loading&&(!PAV.list||!homeView.fresh)){homeView.loading=true;paLoad(true).then(()=>{homeView.fresh=true;homeView.loading=false;if(S.route==='home')render();}).catch(()=>{homeView.loading=false;});}
+ else homeView.fresh=false;
 }
 function subAt(n){const t=[...(n.trail||[])].reverse().find(x=>/^Submitted/.test(x.action||''));return t?t.at:n.updatedAt;}
 
@@ -1458,6 +1572,7 @@ function paList(v){
  $('#pas').onchange=e=>{f.status=e.target.value;paList(v);};
  const nb=$('#paNew');if(nb)nb.onclick=()=>{PAV.mode='form';PAV.edit=null;priceView(v);};
  v.querySelectorAll('tr[data-id]').forEach(r=>r.onclick=()=>paOpen(v,r.dataset.id));
+ if(PAV.openId){const id=PAV.openId;PAV.openId=null;paOpen(v,id);}
 }
 function paBlankLine(){const l={};PAE.fieldsOf(PAV.kind).forEach(k=>l[k]='');return l;}
 // Searchable drop-down for generic names (opens on click, filters as you type – works in every browser)
@@ -1793,8 +1908,8 @@ async function accessView(v){
  <div class="card" style="margin-bottom:16px"><div class="row"><h2 style="margin:0;flex:1">Login IDs (${users.length})</h2>
   ${missing.length?`<button class="btn p" id="genAll">Create IDs for ${missing.length} region${missing.length>1?'s':''} without one</button>`:''}
   <button class="btn" id="addAcc">+ Add login ID</button></div>
-  <div class="tbl" style="margin-top:14px"><table><thead><tr><th>Login ID</th><th>Name / user</th><th>Role</th><th>Region</th><th>Status</th><th>Created</th><th></th></tr></thead><tbody>
-  ${users.map(a=>`<tr data-uid="${a.id}"><td><b>${esc(a.loginId)}</b></td><td>${esc(a.name)}</td><td>${roleLbl[a.role]||esc(a.role)}</td><td>${a.role==='region'?esc(regsOf(a).join(', ')):'All regions'}</td><td>${a.active===false?'<span class="st Rejected">Disabled</span>':'<span class="st Approved">Active</span>'}</td><td class="small muted">${a.createdAt?fmtD(String(a.createdAt).slice(0,10)):''}</td>
+  <div class="tbl" style="margin-top:14px"><table><thead><tr><th>Login ID</th><th>Name / user</th><th>Role</th><th>Region</th><th>Status</th><th title="Phones / computers with reminders turned on">🔔 Reminders</th><th>Created</th><th></th></tr></thead><tbody>
+  ${users.map(a=>`<tr data-uid="${a.id}"><td><b>${esc(a.loginId)}</b></td><td>${esc(a.name)}</td><td>${roleLbl[a.role]||esc(a.role)}</td><td>${a.role==='region'?esc(regsOf(a).join(', ')):'All regions'}</td><td>${a.active===false?'<span class="st Rejected">Disabled</span>':'<span class="st Approved">Active</span>'}</td><td class="small">${a.devices?`🔔 ${a.devices} device${a.devices>1?'s':''}`:'<span class="muted">off</span>'}</td><td class="small muted">${a.createdAt?fmtD(String(a.createdAt).slice(0,10)):''}</td>
    <td style="white-space:nowrap">${a.role==='super'?'<span class="muted small">Use “Change password”</span>':`${a.role==='region'?'<button class="btn sm" data-regs>Regions</button> ':''}<button class="btn sm" data-reset>Reset password</button> <button class="btn sm" data-tog>${a.active===false?'Enable':'Disable'}</button> <button class="btn sm d" data-delacc>Delete</button>`}</td></tr>`).join('')}
   </tbody></table></div></div>
  <div class="card"><h2>Approval matrix</h2>

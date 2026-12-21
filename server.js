@@ -80,6 +80,10 @@ async function migrate() {
   await q('ALTER TABLE ws_rows ADD COLUMN IF NOT EXISTS fx JSONB');
   await q('ALTER TABLE ws_rows ADD COLUMN IF NOT EXISTS orow INTEGER');
   // other tabs of the uploaded workbook that the sheet's formulas use (e.g. Base, Settings) – kept so the formulas still work
+  // phone reminders: one row per phone/browser that turned reminders on; push_log makes daily reminders go once a day
+  await q(`CREATE TABLE IF NOT EXISTS push_subs(id SERIAL PRIMARY KEY, login_id TEXT NOT NULL, endpoint TEXT UNIQUE NOT NULL, data JSONB NOT NULL, device TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+  await q(`CREATE TABLE IF NOT EXISTS push_log(day TEXT NOT NULL, kind TEXT NOT NULL, PRIMARY KEY(day, kind))`);
+  await q(`CREATE TABLE IF NOT EXISTS app_kv(k TEXT PRIMARY KEY, v JSONB NOT NULL)`);
   await q(`CREATE TABLE IF NOT EXISTS ws_ext(id SERIAL PRIMARY KEY, ws_id INTEGER NOT NULL REFERENCES worksheets(id) ON DELETE CASCADE, ord INTEGER NOT NULL, name TEXT NOT NULL, state TEXT, data JSONB)`);
   await q('CREATE INDEX IF NOT EXISTS ws_ext_ws ON ws_ext(ws_id)');
   await q(`CREATE TABLE IF NOT EXISTS fieldwork(
@@ -374,6 +378,7 @@ app.post('/api/notes', auth, wrap(async (req, res) => {
   o.createdAt = now; o.updatedAt = now; o.updatedBy = req.user.login_id;
   const r = await q('INSERT INTO notes(region,status,data,created_by) VALUES($1,$2,$3,$4) RETURNING *',
     [region, submit ? 'Submitted' : 'Draft', JSON.stringify(o), req.user.login_id]);
+  if (submit) pushEvent('noteSubmitted', r.rows[0], req.user);
   res.json(noteOut(r.rows[0]));
 }));
 
@@ -395,6 +400,7 @@ app.put('/api/notes/:id', auth, wrap(async (req, res) => {
   const data = { ...old, ...o, no: o.no || old.no, trail, updatedAt: now, updatedBy: req.user.login_id };
   const status = submit ? 'Submitted' : n.status;
   const r = await q('UPDATE notes SET region=$1,status=$2,data=$3,updated_at=NOW() WHERE id=$4 RETURNING *', [region, status, JSON.stringify(data), n.id]);
+  if (submit) pushEvent('noteSubmitted', r.rows[0], req.user);
   res.json(noteOut(r.rows[0]));
 }));
 
@@ -430,6 +436,7 @@ app.post('/api/notes/:id/action', auth, wrap(async (req, res) => {
   data.trail = [...(data.trail || []), { action: label, by: req.user.login_id, at: now, comment, step: status }];
   data.updatedAt = now; data.updatedBy = req.user.login_id;
   const r = await q('UPDATE notes SET status=$1,data=$2,updated_at=NOW() WHERE id=$3 RETURNING *', [status, JSON.stringify(data), n.id]);
+  pushEvent('noteDecided', r.rows[0], req.user, { status, comment });
   res.json(noteOut(r.rows[0]));
 }));
 
@@ -448,6 +455,7 @@ app.post('/api/notes/:id/files', auth, express.raw({ type: Object.keys(FILE_TYPE
   const data = parse(n.data); const now = new Date().toISOString();
   data.trail = [...(data.trail || []), { action: `Signed copy uploaded: ${fname}`, by: req.user.login_id, at: now }];
   await q('UPDATE notes SET data=$1,updated_at=NOW() WHERE id=$2', [JSON.stringify(data), n.id]);
+  pushEvent('noteScan', { ...n, data }, req.user, { fname });
   res.json({ ok: true });
 }));
 app.get('/api/notes/:id/files/:fid', auth, wrap(async (req, res) => {
@@ -542,6 +550,7 @@ app.post('/api/pa', auth, wrap(async (req, res) => {
   o.createdAt = now; o.updatedAt = now; o.updatedBy = req.user.login_id;
   const r = await q('INSERT INTO price_approvals(kind,region,status,data,created_by) VALUES($1,$2,$3,$4,$5) RETURNING *',
     [kind, region, submit ? 'Submitted' : 'Draft', JSON.stringify(o), req.user.login_id]);
+  if (submit) pushEvent('paSubmitted', r.rows[0], req.user);
   res.json(paOut(r.rows[0]));
 }));
 app.put('/api/pa/:id', auth, wrap(async (req, res) => {
@@ -556,6 +565,7 @@ app.put('/api/pa/:id', auth, wrap(async (req, res) => {
   if (submit) trail.push({ action: 'Submitted for approval', by: req.user.login_id, at: now });
   const data = { ...old, ...o, no: old.no, trail, updatedAt: now, updatedBy: req.user.login_id };
   const r = await q('UPDATE price_approvals SET region=$1,status=$2,data=$3,updated_at=NOW() WHERE id=$4 RETURNING *', [region, submit ? 'Submitted' : n.status, JSON.stringify(data), n.id]);
+  if (submit) pushEvent('paSubmitted', r.rows[0], req.user);
   res.json(paOut(r.rows[0]));
 }));
 app.delete('/api/pa/:id', auth, wrap(async (req, res) => {
@@ -587,6 +597,7 @@ app.post('/api/pa/:id/action', auth, wrap(async (req, res) => {
   data.trail = [...(data.trail || []), { action: label, by: req.user.login_id, at: now, comment, step: status }];
   data.updatedAt = now; data.updatedBy = req.user.login_id;
   const r = await q('UPDATE price_approvals SET status=$1,data=$2,updated_at=NOW() WHERE id=$3 RETURNING *', [status, JSON.stringify(data), n.id]);
+  pushEvent('paDecided', r.rows[0], req.user, { status, comment });
   res.json(paOut(r.rows[0]));
 }));
 // Print: the request filled into the Excel format (pa-trade-template.xlsx)
@@ -617,6 +628,7 @@ app.post('/api/pa/:id/files', auth, express.raw({ type: Object.keys(FILE_TYPES),
   const data = parse(n.data);
   data.trail = [...(data.trail || []), { action: `Signed copy uploaded: ${fname}`, by: req.user.login_id, at: new Date().toISOString() }];
   await q('UPDATE price_approvals SET data=$1,updated_at=NOW() WHERE id=$2', [JSON.stringify(data), n.id]);
+  pushEvent('paScan', { ...n, data }, req.user, { fname });
   res.json({ ok: true });
 }));
 app.get('/api/pa/:id/files/:fid', auth, wrap(async (req, res) => {
@@ -1375,7 +1387,8 @@ const idFor = r => 'IB-' + r.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 app.get('/api/users', auth, superOnly, wrap(async (req, res) => {
   const r = await q('SELECT * FROM users ORDER BY role DESC, region, login_id');
-  res.json(r.rows.map(userOut));
+  const dev = {}; for (const x of (await q('SELECT login_id, COUNT(*)::int c FROM push_subs GROUP BY login_id')).rows) dev[x.login_id] = x.c;
+  res.json(r.rows.map(u => ({ ...userOut(u), devices: dev[u.login_id] || 0 })));
 }));
 app.post('/api/users', auth, superOnly, wrap(async (req, res) => {
   const b = req.body || {};
@@ -1451,6 +1464,134 @@ app.delete('/api/users/:id', auth, superOnly, wrap(async (req, res) => {
 app.get('/healthz', (req, res) => res.send('ok'));
 app.get('/vendor/jspdf.js', (req, res) => res.sendFile(path.join(__dirname, 'node_modules/jspdf/dist/jspdf.umd.min.js')));
 app.get('/vendor/jspdf-autotable.js', (req, res) => res.sendFile(path.join(__dirname, 'node_modules/jspdf-autotable/dist/jspdf.plugin.autotable.min.js')));
+/* ---------- Phone reminders (web push – built in, no extra package or paid service) ----------
+   Each person taps "Turn on phone reminders" once on each phone/computer; the browser gives an address that
+   only this portal can send to (with its own key pair, created once and kept in the database). */
+const PUSH_HOSTS = /(^|\.)(fcm\.googleapis\.com|android\.googleapis\.com|push\.apple\.com|push\.services\.mozilla\.com|notify\.windows\.com|wns2-[a-z0-9-]+\.notify\.windows\.com)$/i;
+const b64u = b => Buffer.from(b).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const ub64 = s => Buffer.from(String(s).replace(/-/g, '+').replace(/_/g, '/'), 'base64');
+let VAPID = null;
+async function vapid() {
+  if (VAPID) return VAPID;
+  const get = async () => { const r = (await q("SELECT v FROM app_kv WHERE k='vapid'")).rows[0]; return r ? (typeof r.v === 'string' ? JSON.parse(r.v) : r.v) : null; };
+  let jwk = await get();
+  if (!jwk) { const { privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+    await q("INSERT INTO app_kv(k,v) VALUES('vapid',$1) ON CONFLICT (k) DO NOTHING", [JSON.stringify(privateKey.export({ format: 'jwk' }))]); jwk = await get(); }
+  VAPID = { key: crypto.createPrivateKey({ key: jwk, format: 'jwk' }), pub: b64u(Buffer.concat([Buffer.from([4]), ub64(jwk.x), ub64(jwk.y)])) };
+  return VAPID;
+}
+const hkdf = (salt, ikm, info, len) => { const prk = crypto.createHmac('sha256', salt).update(ikm).digest(); return crypto.createHmac('sha256', prk).update(Buffer.concat([info, Buffer.from([1])])).digest().subarray(0, len); };
+// RFC 8291 message encryption (aes128gcm)
+function pushEncrypt(sub, text) {
+  const ua = ub64(sub.keys.p256dh), auth = ub64(sub.keys.auth);
+  const ecdh = crypto.createECDH('prime256v1'); ecdh.generateKeys(); const as = ecdh.getPublicKey();
+  const ikm = hkdf(auth, ecdh.computeSecret(ua), Buffer.concat([Buffer.from('WebPush: info\0'), ua, as]), 32);
+  const salt = crypto.randomBytes(16);
+  const cek = hkdf(salt, ikm, Buffer.from('Content-Encoding: aes128gcm\0'), 16), nonce = hkdf(salt, ikm, Buffer.from('Content-Encoding: nonce\0'), 12);
+  const c = crypto.createCipheriv('aes-128-gcm', cek, nonce);
+  const ct = Buffer.concat([c.update(Buffer.concat([Buffer.from(text, 'utf8'), Buffer.from([2])])), c.final(), c.getAuthTag()]);
+  const head = Buffer.alloc(21); salt.copy(head, 0); head.writeUInt32BE(4096, 16); head.writeUInt8(65, 20);
+  return Buffer.concat([head, as, ct]);
+}
+function vapidJwt(aud, key) {
+  const h = b64u(JSON.stringify({ typ: 'JWT', alg: 'ES256' }));
+  const p = b64u(JSON.stringify({ aud, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: process.env.PUSH_CONTACT || (process.env.RENDER_EXTERNAL_URL || 'https://aculife-ib.onrender.com').replace(/\/$/, '') }));
+  return `${h}.${p}.${b64u(crypto.sign('sha256', Buffer.from(`${h}.${p}`), { key, dsaEncoding: 'ieee-p1363' }))}`;
+}
+async function pushSend(sub, msg) {
+  const v = await vapid(); const u = new URL(sub.endpoint);
+  const r = await fetch(sub.endpoint, { method: 'POST', body: pushEncrypt(sub, JSON.stringify(msg)),
+    headers: { 'Content-Type': 'application/octet-stream', 'Content-Encoding': 'aes128gcm', TTL: '86400', Urgency: 'high', Authorization: `vapid t=${vapidJwt(u.origin, v.key)}, k=${v.pub}` } });
+  return r.status;
+}
+async function notify(logins, msg) {
+  logins = [...new Set(logins.filter(Boolean))]; if (!logins.length) return 0;
+  const subs = (await q('SELECT id,data FROM push_subs WHERE login_id = ANY($1)', [logins])).rows; let sent = 0;
+  for (const s of subs) {
+    try { const st = await pushSend(parse(s.data), msg);
+      if (st === 404 || st === 410) await q('DELETE FROM push_subs WHERE id=$1', [s.id]); else if (st >= 400) console.warn('Phone reminder not delivered:', st); else sent++;
+    } catch (e) { console.warn('Phone reminder failed:', e.message); }
+  }
+  return sent;
+}
+const adminLogins = async () => (await q("SELECT login_id FROM users WHERE role IN ('admin','super') AND active")).rows.map(r => r.login_id);
+const nameOf = async id => { const r = (await q('SELECT name FROM users WHERE login_id=$1', [id])).rows[0]; return (r && r.name) || id; };
+const cut = (t, n) => { t = String(t || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
+// instant messages – sent in the background so the person's click never waits for it
+function pushEvent(kind, row, actor, extra) {
+  setImmediate(() => (async () => {
+    if (!(await q('SELECT 1 FROM push_subs LIMIT 1')).rows.length) return;
+    const d = parse(row.data) || {}; const who = await nameOf(actor.login_id); const x = extra || {};
+    const isPa = kind.startsWith('pa'); const K = isPa ? (PAE.KINDS[row.kind] || {}) : null;
+    const what = isPa ? cut([d.no, d.distributor, d.country].filter(Boolean).join(' · '), 110) : cut([d.no, d.subject, d.territory].filter(Boolean).join(' · '), 110);
+    const val = isPa ? (() => { try { const t = PAE.totals(d).biz; return t ? ` · $${Math.round(t).toLocaleString('en-US')}` : ''; } catch (e) { return ''; } })() : (d.claimValue ? ` · USD ${d.claimValue}` : '');
+    const admins = (await adminLogins()).filter(l => l !== actor.login_id);
+    if (kind === 'noteSubmitted') return notify(admins, { title: '📝 Approval note waiting for you', body: `${what}${val}\nRaised by ${who}`, url: '/#home', tag: 'n' + row.id });
+    if (kind === 'paSubmitted') return notify(admins, { title: `💲 Price approval waiting for you${K && K.name ? ' – ' + K.name.replace(/^Price Approval\s*[–-]\s*/, '') : ''}`, body: `${what}${val}\nRaised by ${who}`, url: '/#home', tag: 'p' + row.id });
+    if (kind === 'noteScan' || kind === 'paScan') return notify(admins, { title: '📎 Signed copy uploaded', body: `${what}\n${x.fname || ''} – by ${who}`, url: '/#home', tag: (isPa ? 'p' : 'n') + row.id + 's' });
+    if (kind === 'noteDecided' || kind === 'paDecided') {
+      if (!row.created_by || row.created_by === actor.login_id) return;
+      const t = { Approved: '✅ Approved', Returned: '↩️ Returned for changes', Rejected: '❌ Rejected', Final: '🏁 Finally approved' }[x.status] || x.status;
+      return notify([row.created_by], { title: `${t}: ${isPa ? 'price approval' : 'approval note'}`, body: `${what}${x.comment ? '\n“' + cut(x.comment, 120) + '”' : ''}\nby ${who}`, url: isPa ? '/#price-approval' : '/#approval-notes', tag: (isPa ? 'p' : 'n') + row.id + 'd' });
+    }
+  })().catch(e => console.warn('Phone reminder:', e.message)));
+}
+// daily reminders (India time, Monday–Saturday): 9 AM – admins' pending list and the team's overdue tasks; 5 PM – tasks not updated today
+async function onceToday(day, kind) { return (await q('INSERT INTO push_log(day,kind) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING day', [day, kind])).rowCount > 0; }
+async function teamTasks(day) {
+  const users = (await q("SELECT * FROM users WHERE active AND role NOT IN ('admin','super') AND login_id IN (SELECT login_id FROM push_subs)")).rows;
+  if (!users.length) return [];
+  const rows = (await q('SELECT t.region, t.data, p.data AS pdata FROM prio_tasks t JOIN priority p ON p.id = t.partner_id')).rows
+    .map(r => ({ region: r.region, t: parse(r.data) || {}, p: parse(r.pdata) || {} })).filter(x => x.t.status !== 'Done');
+  const out = [];
+  for (const u of users) { const gate = await recordGate(u); out.push({ u, open: rows.filter(x => gate(x.region, x.p.createdBy)) }); }
+  return out;
+}
+async function morningReminders(day) {
+  const n = (await q("SELECT status, COUNT(*)::int c FROM notes WHERE status IN ('Submitted','Approved') GROUP BY status")).rows;
+  const p = (await q("SELECT status, COUNT(*)::int c FROM price_approvals WHERE status IN ('Submitted','Approved') GROUP BY status")).rows;
+  const c = (l, st) => (l.find(x => x.status === st) || { c: 0 }).c;
+  const nS = c(n, 'Submitted'), pS = c(p, 'Submitted'), fin = c(n, 'Approved') + c(p, 'Approved');
+  if (nS + pS + fin) {
+    const parts = []; if (nS) parts.push(`${nS} approval note${nS > 1 ? 's' : ''}`); if (pS) parts.push(`${pS} price approval${pS > 1 ? 's' : ''}`);
+    await notify(await adminLogins(), { title: '☀️ Good morning – pending on Aculife-IB', body: [parts.length ? `${parts.join(' and ')} waiting for your approval` : '', fin ? `${fin} approved – awaiting final sign-off` : ''].filter(Boolean).join('\n'), url: '/#home', tag: 'morning' });
+  }
+  for (const { u, open } of await teamTasks(day)) {
+    const od = open.filter(x => x.t.tcd && x.t.tcd < day).sort((a, b) => a.t.tcd.localeCompare(b.t.tcd));
+    if (od.length) await notify([u.login_id], { title: `⏰ ${od.length} overdue task${od.length > 1 ? 's' : ''} on your Task Sheet`, body: cut([...new Set(od.map(x => x.p.partner))].join(', '), 140) + '\nPlease update the status or the target date.', url: '/#priority-sheet', tag: 'overdue' });
+  }
+}
+async function eveningReminders(day) {
+  for (const { u, open } of await teamTasks(day)) {
+    const nu = open.filter(x => !(x.t.updates || []).some(up => up.on === day && !up.system));
+    if (nu.length) await notify([u.login_id], { title: `📋 Task Sheet: ${nu.length} task${nu.length > 1 ? 's' : ''} not updated today`, body: 'Please add today’s update before the end of the day.', url: '/#priority-sheet', tag: 'evening' });
+  }
+}
+async function remindersTick() {
+  const now = new Date(Date.now() + 330 * 60000); const day = now.toISOString().slice(0, 10); const hh = now.getUTCHours();
+  if (now.getUTCDay() === 0) return; // Sunday
+  if (!(await q('SELECT 1 FROM push_subs LIMIT 1')).rows.length) return;
+  if (hh >= 9 && hh < 12 && await onceToday(day, 'morning')) await morningReminders(day);
+  if (hh >= 17 && hh < 20 && await onceToday(day, 'evening')) await eveningReminders(day);
+}
+app.get('/api/push/key', auth, wrap(async (req, res) => res.json({ key: (await vapid()).pub })));
+app.get('/api/push/status', auth, wrap(async (req, res) => res.json({ devices: (await q('SELECT COUNT(*)::int c FROM push_subs WHERE login_id=$1', [req.user.login_id])).rows[0].c })));
+app.post('/api/push/subscribe', auth, wrap(async (req, res) => {
+  const s = (req.body || {}).sub || {}; let u;
+  try { u = new URL(String(s.endpoint || '')); } catch (e) { return bad(res, 'This browser gave an invalid address'); }
+  if (u.protocol !== 'https:' || !PUSH_HOSTS.test(u.hostname)) return bad(res, 'This browser\'s notification service is not supported');
+  if (!s.keys || !/^[A-Za-z0-9_-]{80,100}$/.test(String(s.keys.p256dh || '')) || !/^[A-Za-z0-9_-]{16,30}$/.test(String(s.keys.auth || ''))) return bad(res, 'This browser gave invalid keys');
+  const sub = { endpoint: u.href, keys: { p256dh: String(s.keys.p256dh), auth: String(s.keys.auth) } };
+  await q(`INSERT INTO push_subs(login_id,endpoint,data,device) VALUES($1,$2,$3,$4) ON CONFLICT (endpoint) DO UPDATE SET login_id=EXCLUDED.login_id, data=EXCLUDED.data, device=EXCLUDED.device, created_at=NOW()`,
+    [req.user.login_id, sub.endpoint, JSON.stringify(sub), str(req.body.device, 120)]);
+  res.json({ ok: true });
+}));
+app.post('/api/push/unsubscribe', auth, wrap(async (req, res) => { await q('DELETE FROM push_subs WHERE endpoint=$1 AND login_id=$2', [String((req.body || {}).endpoint || ''), req.user.login_id]); res.json({ ok: true }); }));
+app.post('/api/push/test', auth, wrap(async (req, res) => {
+  const n = await notify([req.user.login_id], { title: '🔔 Aculife-IB reminders are on', body: 'You will get your reminders on this device.', url: '/#home', tag: 'test' });
+  res.json({ ok: true, sent: n });
+}));
+
 // Phone / desktop app install files (manifest, service worker, icons) – found wherever they were uploaded.
 const APP_FILES = { '/fieldwork-engine.js': 'text/javascript', '/pa-engine.js': 'text/javascript', '/worksheet-engine.js': 'text/javascript', '/manifest.webmanifest': 'application/manifest+json', '/sw.js': 'text/javascript', '/icon-192.png': 'image/png', '/icon-512.png': 'image/png', '/icon-maskable-512.png': 'image/png', '/apple-touch-icon.png': 'image/png' };
 for (const [route, type] of Object.entries(APP_FILES)) {
@@ -1498,4 +1639,6 @@ app.use((err, req, res, next) => {
   await loadSales();
   await loadPrt();
   app.listen(PORT, () => console.log(`Aculife-IB Portal running on port ${PORT}`));
+  setTimeout(() => remindersTick().catch(e => console.warn('Reminders:', e.message)), 30000);
+  setInterval(() => remindersTick().catch(e => console.warn('Reminders:', e.message)), 60000);
 })().catch(e => { console.error('Startup failed:', e); process.exit(1); });
