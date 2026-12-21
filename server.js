@@ -1892,6 +1892,82 @@ app.post('/api/mp/generics', auth, express.raw({ type: () => true, limit: '20mb'
   res.json({ ok: true, count: out.length });
 }));
 
+// Import a month from Excel (admin) – the Monthly Planner format, as the ⬇ Excel download gives it.
+// Struck-out text in a cell becomes the struck-out history; total rows are skipped; replace=1 first clears the month.
+const MP_CTY_ALIAS = { UAE: 'Utd.Arab Emir.', 'U.A.E.': 'Utd.Arab Emir.', 'UNITED ARAB EMIRATES': 'Utd.Arab Emir.', UK: 'United Kingdom', 'U.K.': 'United Kingdom', DR: 'Dominican Rep.', 'DOMINICAN REPUBLIC': 'Dominican Rep.', 'SRI LANKA': 'Srilanka', DRC: 'Dem. Rep. Congo' };
+function mpDates(txt) { // every date written in a text, as yyyy-mm-dd
+  const out = []; const re = /(\d{4})-(\d{1,2})-(\d{1,2})|(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})/g; let m;
+  while ((m = re.exec(String(txt || '')))) {
+    let y, mo, d; if (m[1]) { y = +m[1]; mo = +m[2]; d = +m[3]; } else { d = +m[4]; mo = +m[5]; y = +m[6]; if (y < 100) y += 2000; }
+    if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31 && y > 2000 && y < 2100) out.push(`${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`);
+  }
+  return out;
+}
+function mpCellParts(v) { // → { cur: text or Date or number, old: [struck-out texts] }
+  if (v && typeof v === 'object' && !(v instanceof Date)) {
+    if (Array.isArray(v.richText)) { const old = [], cur = [];
+      v.richText.forEach(r => { const t = String(r.text || ''); ((r.font && r.font.strike) ? old : cur).push(t); });
+      return { cur: cur.join('').trim(), old: old.join('\n').split(/\n+/).map(x => x.trim()).filter(Boolean) }; }
+    if ('result' in v) return { cur: v.result, old: [] };
+    if ('text' in v) return { cur: v.text, old: [] };
+    if ('error' in v) return { cur: '', old: [] };
+  }
+  return { cur: v, old: [] };
+}
+app.post('/api/mp/months/:ym/import', auth, express.raw({ type: () => true, limit: '20mb' }), wrap(async (req, res) => {
+  if (mpTeam(req.user) !== 'admin') return bad(res, 'Only an admin can import a month', 403);
+  const ymv = req.params.ym; if (!(await q('SELECT 1 FROM mp_months WHERE ym=$1', [ymv])).rows.length) return bad(res, 'Month not found', 404);
+  const ExcelJS = require('exceljs'); const wb = new ExcelJS.Workbook();
+  try { await wb.xlsx.load(req.body); } catch (e) { return bad(res, 'Could not read the file – please upload an Excel .xlsx file'); }
+  const ws = wb.worksheets.find(w => w.state !== 'hidden' && /country/i.test(String(wsCell(w.getRow(1).getCell(MPE.BY.country.i + 1).value) || '')) && /generic/i.test(String(wsCell(w.getRow(1).getCell(MPE.BY.generic.i + 1).value) || '')));
+  if (!ws) return bad(res, 'Please use the Monthly Planner Excel format (columns A–AO, as the ⬇ Excel button gives it)');
+  const st = await getSettings(); const ctys = Object.keys(st.countries || {}); const nz = x => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const ctyOf = raw => { const t = String(raw || '').trim(); const al = MP_CTY_ALIAS[t.toUpperCase()]; return ctys.find(c => nz(c) === nz(al || t)) || null; };
+  const gens = await mpGenerics(); const genBy = new Map(gens.map(g => [String(g[0]).trim().toLowerCase(), g]));
+  const NOTE = { ib: 'ibdNote', ppc: 'ppcNote', finance: 'payStatus', impexp: 'bookStatus', logistics: 'logNote' };
+  const rows = [], warn = [];
+  ws.eachRow((row, i) => {
+    if (i === 1) return;
+    const get = k => mpCellParts(row.getCell(MPE.BY[k].i + 1).value);
+    const cRaw = String(wsCell(get('country').cur) || '').trim();
+    if (!cRaw || /total/i.test(cRaw)) return;
+    const key = ctyOf(cRaw); if (!key) { warn.push(`Row ${i}: country "${cRaw}" is not in Regions & Countries`); return; }
+    const d = { country: key, region: st.countries[key], cls: (st.classes || {})[key] || '' }, hist = {}, notes = {};
+    for (const c of MPE.COLS) {
+      if (c.t === 'calc' || c.k === 'country' || c.k === 'region' || c.k === 'cls') continue;
+      const { cur, old } = get(c.k);
+      if (c.t === 'date') {
+        const now = cur instanceof Date ? [cur.toISOString().slice(0, 10)] : mpDates(cur);
+        const was = old.flatMap(mpDates).concat(now.slice(0, -1));
+        if (now.length) d[c.k] = now[now.length - 1];
+        else { const t = String(wsCell(cur) || '').trim(); if (t) (notes[NOTE[c.team]] = notes[NOTE[c.team]] || []).push(`${c.h.replace(/\s*ddmmyy$/i, '')}: ${t}`); }
+        if (was.length) hist[c.k] = was.slice(-10);
+        continue;
+      }
+      let t = cur instanceof Date ? cur.toISOString().slice(0, 10) : String(wsCell(cur) == null ? '' : wsCell(cur)).replace(/_x000D_/g, '').trim();
+      if (t === '\u00a0') t = '';
+      if (c.t === 'num') { if (t === '') continue; const x = MPE.n(t); if (x === null) { (notes[NOTE[c.team]] = notes[NOTE[c.team]] || []).push(`${c.h}: ${t}`); continue; } d[c.k] = x; continue; }
+      if (c.t === 'cf') { if (/^y/i.test(t)) d.cf = 'Yes'; else if (/^n/i.test(t)) d.cf = 'No'; continue; }
+      if (c.t === 'inco') { if (!t) continue; d.inco = /^cif/i.test(t) ? 'CIF' : /^fob/i.test(t) ? 'FOB' : /ex[\s-]*(works|factory|w\b)|^exw/i.test(t) ? 'Ex-Factory' : t; continue; }
+      if (t) d[c.k] = t.slice(0, 2000);
+      if (old.length && MPE.HIST.includes(c.k)) hist[c.k] = old.slice(-10);
+    }
+    for (const [k, list] of Object.entries(notes)) d[k] = [d[k], ...list].filter(Boolean).join('\n');
+    const g = d.generic && genBy.get(String(d.generic).trim().toLowerCase());
+    if (g) { if (g[1]) d.pack = g[1]; if (g[2]) d.container = g[2]; if (g[3]) d.unit = g[3]; }
+    rows.push({ d, hist });
+  });
+  if (!rows.length) return bad(res, 'No plan rows were found in the file' + (warn.length ? ' – ' + warn.slice(0, 3).join('; ') : ''));
+  const replace = req.query.replace === '1';
+  if (replace) await q('DELETE FROM mp_rows WHERE ym=$1', [ymv]);
+  let seq = replace ? 0 : ((await q('SELECT MAX(seq) m FROM mp_rows WHERE ym=$1', [ymv])).rows[0].m || 0);
+  for (const r of rows) await q("INSERT INTO mp_rows(ym,seq,region,country,data,hist,created_by,updated_by,updated_at,status,submitted_by,submitted_at) VALUES($1,$2,$3,$4,$5,$6,$7,$7,NOW(),'submitted',$7,NOW())",
+    [ymv, ++seq, r.d.region, r.d.country, JSON.stringify(r.d), JSON.stringify(r.hist), req.user.login_id]);
+  // CF = Yes rows also go into next month, as when saved by hand
+  if (rows.some(r => r.d.cf === 'Yes')) await mpCarry(ymv, req.user.login_id);
+  res.json({ ok: true, added: rows.length, replaced: replace, warnings: warn.slice(0, 20) });
+}));
+
 // Phone / desktop app install files (manifest, service worker, icons) – found wherever they were uploaded.
 const APP_FILES = { '/mp-engine.js': 'text/javascript', '/fieldwork-engine.js': 'text/javascript', '/pa-engine.js': 'text/javascript', '/worksheet-engine.js': 'text/javascript', '/manifest.webmanifest': 'application/manifest+json', '/sw.js': 'text/javascript', '/icon-192.png': 'image/png', '/icon-512.png': 'image/png', '/icon-maskable-512.png': 'image/png', '/apple-touch-icon.png': 'image/png' };
 for (const [route, type] of Object.entries(APP_FILES)) {
