@@ -250,13 +250,13 @@ async function auth(req, res, next) {
   const u = r.rows[0];
   if (!u || !u.active) return res.status(401).json({ error: 'Please sign in' });
   req.user = u;
-  // "Stericon only" login: global Stericon sales data and nothing else.
+  // "Stericon" login: only the pages ticked for it (Stericon sales data, its own notes, tasks, price approvals, field work)
   if (u.role === 'stericon') {
-    const p = req.baseUrl + req.path;
-    if (req.method === 'GET' && p === '/api/fieldwork') return res.json([]);
-    const ok = ['/api/me', '/api/me/password', '/api/logout', '/api/settings', '/api/sales/meta', '/api/sales/view', '/api/sales/export.xlsx'].includes(p)
-      || /^\/api\/(notes|priority|tasks)(\/|$)/.test(p);
-    if (!ok || (p === '/api/settings' && req.method !== 'GET')) return res.status(403).json({ error: 'This login can only use Stericon sales data, Approval Notes and Task Sheet' });
+    const p = req.baseUrl + req.path; const mods = userMods(u); const hit = MOD_API.find(([re]) => re.test(p));
+    const base = ['/api/me', '/api/me/password', '/api/logout', '/api/settings'].includes(p) || /^\/api\/push(\/|$)/.test(p);
+    const ok = base || (hit && mods.includes(hit[1]) && (hit[1] !== 'sales-data' || ['/api/sales/meta', '/api/sales/view', '/api/sales/export.xlsx'].includes(p)));
+    if (!ok && req.method === 'GET' && ['/api/notes', '/api/priority', '/api/fieldwork', '/api/pa', '/api/worksheets'].includes(p)) return res.json([]);
+    if (!ok || (p === '/api/settings' && req.method !== 'GET')) return res.status(403).json({ error: 'This login does not have access to ' + (hit ? MOD_NAME[hit[1]] : 'this page') });
   }
   // PPC / Finance / Logistics logins use only the Monthly Planner
   if (MP_TEAMS.includes(u.role)) {
@@ -285,9 +285,12 @@ const wsBook = req => { const b = String(req.get('X-WS-Book') || '').trim(); ret
 const MP_TEAMS = ['ppc', 'finance', 'impexp', 'logistics']; // login types that work only in the Monthly Planner
 const MOD_NAME = { 'approval-notes': 'Approval Notes', 'priority-sheet': 'Task Sheet', 'price-approval': 'Price Approval', 'sales-data': 'Sales Data', 'prt-data': 'PRT Data', 'field-work': 'Field Work', 'working-sheets': 'Working Sheets', 'monthly-planner': 'Monthly Planner', 'review-sheet': 'Review Sheet' };
 const MOD_API = [[/^\/api\/notes(\/|$)/, 'approval-notes'], [/^\/api\/(priority|tasks)(\/|$)/, 'priority-sheet'], [/^\/api\/pa(\/|$)/, 'price-approval'], [/^\/api\/sales(\/|$)/, 'sales-data'], [/^\/api\/prt(\/|$)/, 'prt-data'], [/^\/api\/fieldwork(\/|$)/, 'field-work'], [/^\/api\/worksheets(\/|$)/, 'working-sheets'], [/^\/api\/mp(\/|$)/, 'monthly-planner']];
+// pages a Stericon login can be given (each shows Stericon data / its own entries only); default = the first three
+const STERI_MODS = ['approval-notes', 'priority-sheet', 'sales-data', 'price-approval', 'field-work'];
+const STERI_DEF = ['approval-notes', 'priority-sheet', 'sales-data'];
 const ownMods = u => { let m = null; try { m = JSON.parse(u.modules || 'null'); } catch (e) {} return Array.isArray(m) ? m.filter(x => MODS.includes(x)) : null; };
 function userMods(u) {
-  if (u.role === 'stericon') return ['approval-notes', 'priority-sheet', 'sales-data'];
+  if (u.role === 'stericon') { const m = (ownMods(u) || []).filter(x => STERI_MODS.includes(x)); return m.length ? m : STERI_DEF.slice(); }
   if (MP_TEAMS.includes(u.role)) return ['monthly-planner'];
   if (u.role === 'region') { const m = ownMods(u); if (m && m.length) return [...m.filter(x => x !== 'review-sheet'), 'review-sheet']; }
   return MODS.slice();
@@ -1297,6 +1300,7 @@ async function fieldworkFor(u, region) {
   const regs = await regionsFor(u);
   const want = region && region !== 'ALL' ? [region].filter(r => regs.includes(r)) : regs;
   if (!want.length) return [];
+  if (u.role === 'stericon') return (await q("SELECT * FROM fieldwork WHERE region = ANY($1) AND created_by=$2 ORDER BY id DESC", [want, u.login_id])).rows.map(fwOut);
   // Entries made by an admin are admin-only: region users never see them.
   const sql = isAdmin(u) ? 'SELECT * FROM fieldwork WHERE region = ANY($1) ORDER BY id DESC'
     : "SELECT * FROM fieldwork WHERE region = ANY($1) AND COALESCE(data->>'adminOnly','false') <> 'true' AND COALESCE(created_by,'') NOT IN (SELECT login_id FROM users WHERE role IN ('admin','super')) ORDER BY id DESC";
@@ -1519,7 +1523,7 @@ app.post('/api/prt/upload', auth, express.raw({ type: () => true, limit: '80mb' 
 /* Login IDs (super-admin only)                                        */
 /* ------------------------------------------------------------------ */
 const superOnly = (req, res, next) => (isSuper(req.user) ? next() : bad(res, 'Only the super-admin can manage login IDs', 403));
-const userOut = u => ({ id: u.id, loginId: u.login_id, name: u.name, role: u.role, region: u.region, regions: u.role === 'region' ? userRegions(u) : [], modules: u.role === 'region' ? ownMods(u) : null, wsAll: u.role === 'region' && !!u.ws_all, active: u.active, createdAt: u.created_at });
+const userOut = u => ({ id: u.id, loginId: u.login_id, name: u.name, role: u.role, region: u.region, regions: u.role === 'region' ? userRegions(u) : [], modules: u.role === 'region' ? ownMods(u) : u.role === 'stericon' ? userMods(u) : null, wsAll: u.role === 'region' && !!u.ws_all, active: u.active, createdAt: u.created_at });
 // pages chosen for a region login; all pages ticked = no limit
 const pickMods = b => { if (!Array.isArray(b.modules)) return undefined; const m = [...new Set(b.modules.filter(x => MODS.includes(x)))]; return m.length && m.length < MODS.length ? m : null; };
 // regions chosen for a region login: one or more of the regions set up in the portal
@@ -1549,7 +1553,7 @@ app.post('/api/users', auth, superOnly, wrap(async (req, res) => {
   const ex = await q('SELECT id FROM users WHERE login_id=$1', [login]);
   if (ex.rows.length) return bad(res, 'That Login ID already exists');
   await q('INSERT INTO users(login_id,name,role,region,regions,password_hash,modules,ws_all) VALUES($1,$2,$3,$4,$5,$6,$7,$8)', [login, str(b.name, 100), role, region, list.length ? JSON.stringify(list) : null, bcrypt.hashSync(pw, 11), mods ? JSON.stringify(mods) : null, role === 'region' && b.wsAll === true]);
-  res.json({ loginId: login, password: pw, region: list.join(', '), pages: MP_TEAMS.includes(role) ? `Monthly Planner (${{ ppc: 'PPC', finance: 'Finance', impexp: 'Imp-Exp', logistics: 'Logistics' }[role]} columns)` : mods ? mods.map(x => MOD_NAME[x]).join(', ') : 'All pages' });
+  res.json({ loginId: login, password: pw, region: list.join(', '), pages: role === 'stericon' ? STERI_DEF.map(x => MOD_NAME[x]).join(', ') + ' (Stericon)' : MP_TEAMS.includes(role) ? `Monthly Planner (${{ ppc: 'PPC', finance: 'Finance', impexp: 'Imp-Exp', logistics: 'Logistics' }[role]} columns)` : mods ? mods.map(x => MOD_NAME[x]).join(', ') : 'All pages' });
 }));
 app.post('/api/users/generate', auth, superOnly, wrap(async (req, res) => {
   const regs = (await getSettings()).regions;
@@ -1580,8 +1584,12 @@ app.put('/api/users/:id', auth, superOnly, wrap(async (req, res) => {
     if (!list.length && !full) return bad(res, 'Tick at least one region – or give this login the full working sheet');
     await q('UPDATE users SET region=$1, regions=$2 WHERE id=$3', [list[0] || '', JSON.stringify(list), id]);
   }
-  if (Array.isArray(b.modules)) { // change the pages a region login may use
-    if (u.role !== 'region') return bad(res, 'Only region logins can be limited to some pages');
+  if (Array.isArray(b.modules) && u.role === 'stericon') { // pages of a Stericon login
+    const m = [...new Set(b.modules.filter(x => STERI_MODS.includes(x)))];
+    if (!m.length) return bad(res, 'Tick at least one page this login can use');
+    await q('UPDATE users SET modules=$1 WHERE id=$2', [JSON.stringify(m), id]);
+  } else if (Array.isArray(b.modules)) { // change the pages a region login may use
+    if (u.role !== 'region') return bad(res, 'Only region and Stericon logins can be limited to some pages');
     if (!b.modules.filter(x => MODS.includes(x)).length) return bad(res, 'Tick at least one page this login can use');
     const m = pickMods(b); await q('UPDATE users SET modules=$1 WHERE id=$2', [m ? JSON.stringify(m) : null, id]);
   }
@@ -1601,7 +1609,7 @@ app.post('/api/users/:id/reset', auth, superOnly, wrap(async (req, res) => {
   const pw = newPassword();
   await q('UPDATE users SET password_hash=$1 WHERE id=$2', [bcrypt.hashSync(pw, 11), id]);
   await q('DELETE FROM sessions WHERE user_id=$1', [id]);
-  res.json({ loginId: u.login_id, password: pw, region: u.role === 'region' ? userRegions(u).join(', ') : '', pages: MP_TEAMS.includes(u.role) ? 'Monthly Planner' : u.role === 'region' && ownMods(u) && ownMods(u).length ? ownMods(u).map(x => MOD_NAME[x]).join(', ') : 'All pages' });
+  res.json({ loginId: u.login_id, password: pw, region: u.role === 'region' ? userRegions(u).join(', ') : '', pages: u.role === 'stericon' ? userMods(u).map(x => MOD_NAME[x]).join(', ') + ' (Stericon)' : MP_TEAMS.includes(u.role) ? 'Monthly Planner' : u.role === 'region' && ownMods(u) && ownMods(u).length ? ownMods(u).map(x => MOD_NAME[x]).join(', ') : 'All pages' });
 }));
 app.delete('/api/users/:id', auth, superOnly, wrap(async (req, res) => {
   const id = parseInt(req.params.id, 10) || 0;
