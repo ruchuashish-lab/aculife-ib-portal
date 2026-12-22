@@ -113,7 +113,7 @@
           if (c.t === 'calc') {
             const Q = k => BY[k].L + xr; const S_ = Q('qty'), T_ = Q('price'), U_ = Q('planUsd'), W_ = Q('freight'), X_ = Q('fobUnit');
             const f = { planUsd: `IF(AND(ISNUMBER(${S_}),ISNUMBER(${T_})),${S_}*${T_},"")`, planInr: `IF(ISNUMBER(${U_}),${U_}*$${BY.planInr.L}$1,"")`, fobUnit: `IF(ISNUMBER(${T_}),${T_}-N(${W_}),"")`, fobValue: `IF(AND(ISNUMBER(${X_}),ISNUMBER(${S_})),${X_}*${S_},"")` }[c.k];
-            const v = item.f[c.k]; cell.value = { formula: f, result: v === null ? '' : v }; cell.numFmt = '#,##0.00'; continue;
+            const v = item.f[c.k]; cell.value = { formula: f, result: v === null ? '' : v }; cell.numFmt = c.k === 'fobUnit' ? '#,##0.00' : '#,##0'; continue;
           }
           let v = d[c.k];
           if (c.t === 'num') { const x = n(v); cell.value = x; if (x !== null) cell.numFmt = c.k === 'qty' ? '#,##0' : '#,##0.00##'; continue; }
@@ -140,7 +140,7 @@
         const a = item.kind === 'country' ? start.country : item.kind === 'region' ? start.region : first;
         for (const c of COLS) { const cell = row.getCell(c.i + 1); cell.border = box; cell.font = { bold: true }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: fill } }; }
         row.getCell(BY.country.i + 1).value = label; row.getCell(BY.region.i + 1).value = item.kind === 'grand' ? '' : item.region;
-        for (const k of SUMS) { const c = row.getCell(BY[k].i + 1); c.value = { formula: sumF(k, a, xr - 1), result: r2(item.sums[k]) }; c.numFmt = k === 'qty' ? '#,##0' : '#,##0.00'; }
+        for (const k of SUMS) { const c = row.getCell(BY[k].i + 1); c.value = { formula: sumF(k, a, xr - 1), result: r2(item.sums[k]) }; c.numFmt = '#,##0'; }
         if (item.kind === 'country') start.country = null; if (item.kind === 'region') { start.region = null; start.country = null; }
       }
       xr++;

@@ -162,13 +162,13 @@ label.f textarea{min-height:90px;resize:vertical;line-height:1.5}
 @media(max-width:800px){.d2{grid-template-columns:1fr}.dt{grid-template-columns:1fr}.dl{flex-direction:column;gap:3px}.dl-a{flex-wrap:wrap}.dl-t{white-space:normal}.dks{grid-template-columns:1fr 1fr;gap:8px}.dk{padding:10px;gap:8px}.dk .ic{width:34px;height:34px;font-size:19px}.dk .n{font-size:21px}.dsec-h{flex-wrap:wrap}}
 .mptabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;align-items:center}.mptab{border:1px solid #d6dee6;background:#fff;border-radius:99px;padding:6px 12px;font-weight:600;color:var(--navy2);cursor:pointer;font-size:13px}
 .mptab.on{background:var(--navy);color:#fff;border-color:var(--navy)}.mptab .cnt{background:rgba(0,0,0,.08);border-radius:99px;padding:0 7px;font-size:11px;margin-left:2px}.mptab.on .cnt{background:rgba(255,255,255,.2)}
-.mpg table{border-collapse:separate;border-spacing:0;width:auto;min-width:100%}.mpg th{font-size:11.5px;line-height:1.25;vertical-align:bottom;white-space:normal;min-width:70px;position:sticky;top:0;z-index:3}
-.mpg td{vertical-align:top;padding:3px 4px;border-bottom:1px solid #eef1f4}.mpg td input,.mpg td select,.mpg td textarea{font-size:12.5px;padding:3px 5px;border:1px solid #dbe2e9;border-radius:5px;width:100%;min-width:90px;box-sizing:border-box}
-.mpg td input[type=date]{min-width:128px}
-.mpg td input:not([type=date]),.mpg td select{width:0}/* size each box by its min-width, not the browser's default 20 characters */.mpg td.num{text-align:right;white-space:nowrap}.mpg td.mpc{background:#f6f9fb;font-weight:600}
+.mpg table{border-collapse:separate;border-spacing:0;width:auto;min-width:100%}.mpg th{font-size:10.5px;line-height:1.2;vertical-align:bottom;white-space:normal!important;overflow:visible;min-width:48px;max-width:96px;padding:4px 3px;position:sticky;top:0;z-index:3}
+.mpg td{vertical-align:top;padding:2px 3px;border-bottom:1px solid #eef1f4;font-size:11.5px}.mpg td input,.mpg td select,.mpg td textarea{font-size:11.5px;padding:2px 4px;border:1px solid #dbe2e9;border-radius:4px;width:100%;min-width:62px;box-sizing:border-box}
+.mpg td input[type=date]{min-width:108px;padding:2px 2px}
+.mpg td input:not([type=date]),.mpg td select{width:0}/* size each box by its min-width, not the browser's default 20 characters */.mpg td.num{text-align:right;white-space:nowrap}.mpg td.mpc{background:#f6f9fb;font-weight:400}
 .mpdr td:first-child{box-shadow:inset 4px 0 0 #e0a800}.mpbd{display:inline-block;font-size:10px;padding:0 5px;border-radius:8px;background:#fff1c2;color:#7a5a00;margin-left:3px}
 .mph{font-size:10.5px;color:#8c8c8c;line-height:1.2;margin-bottom:2px}.mph s{margin-right:4px}
-.mpg tr.mpt1 td{background:#f2f2f2!important;font-weight:700}.mpg tr.mpt2 td{background:#fff2cc!important;font-weight:700}.mpg tr.mpt3 td{background:#d9e1f2!important;font-weight:800}
+.mpg tr.mpt1 td{background:#f2f2f2!important;font-weight:500}.mpg tr.mpt2 td{background:#fff2cc!important;font-weight:500}.mpg tr.mpt3 td{background:#d9e1f2!important;font-weight:600}
 .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--navy);color:#fff;padding:10px 18px;border-radius:8px;z-index:99;font-weight:500;box-shadow:0 6px 20px rgba(0,0,0,.2)}
 .toast.err{background:var(--bad)}
 .banner{padding:10px 14px;border-radius:8px;background:#fff8e6;border:1px solid #f3dc9d;color:#7a5a00;margin-bottom:14px;font-size:13px}
@@ -411,7 +411,8 @@ async function mpView(v,m){
  const nd=Object.keys(MPV.dirty).length;
  const draftIds=shown.filter(r=>r.status==='draft'||r.status==='changed').map(r=>r.id),nDraft=draftIds.length;
  const dd=MPE.ddmmyy;
- const fmtN=(x,k)=>x===null||x===undefined||x===''?'':Number(x).toLocaleString('en-IN',{maximumFractionDigits:k==='qty'?0:2,minimumFractionDigits:k==='qty'?0:2});
+ const MP_D0=['qty','planUsd','planInr','fobValue']; // whole numbers; prices keep 2 decimals
+ const fmtN=(x,k)=>x===null||x===undefined||x===''?'':Number(x).toLocaleString('en-IN',{maximumFractionDigits:MP_D0.includes(k)?0:2,minimumFractionDigits:MP_D0.includes(k)?0:2});
  // earlier dates / comments, struck out (comments: the last 3 shown, all kept in the Excel download)
  const histHtml=(r,k)=>{const h=(r.hist&&r.hist[k])||[];if(!h.length)return '';const isD=MPE.BY[k].t==='date';const show=isD?h:h.slice(-3);
   return `<div class="mph" ${isD?'':'style="white-space:pre-wrap;max-width:260px"'} title="${esc(h.map(x=>isD?dd(x):x).join('\n'))}">${h.length>show.length?`<span>+${h.length-show.length} earlier · </span>`:''}${show.map(x=>`<s>${esc(isD?dd(x):x)}</s>`).join(isD?' ':'<br>')}</div>`;};
@@ -423,18 +424,18 @@ async function mpView(v,m){
   if(!editable(r,c)){
    if(c.t==='date')return `<td class="small">${histHtml(r,c.k)}${esc(dd(x))}</td>`;
    if(c.t==='num')return `<td class="num">${fmtN(x,c.k)}</td>`;
-   if(MPE.HIST.includes(c.k))return `<td class="small" style="min-width:160px;white-space:pre-wrap">${histHtml(r,c.k)}${esc(x)}</td>`;
-   return `<td class="small" style="${c.t==='long'?'min-width:200px;white-space:pre-wrap':c.t==='generic'?'min-width:260px;max-width:300px;font-size:11px;line-height:1.25':''}">${esc(x)}</td>`;}
+   if(MPE.HIST.includes(c.k))return `<td class="small" style="min-width:110px;white-space:pre-wrap">${histHtml(r,c.k)}${esc(x)}</td>`;
+   return `<td class="small" style="${c.t==='long'?'min-width:140px;white-space:pre-wrap':c.t==='generic'?'min-width:260px;max-width:300px;font-size:11px;line-height:1.25':''}">${esc(x)}</td>`;}
   const a=`data-mp="${key}"`;const sb=bg?'background:'+bg+';':'';
   if(c.t==='date')return `<td>${histHtml(r,c.k)}<input type="date" ${a} style="${sb}" value="${esc(x)}"></td>`;
   if(c.t==='num')return `<td><input ${a} inputmode="decimal" class="mpn" value="${esc(x)}" style="${sb}width:96px;text-align:right"></td>`;
-  if(c.t==='cf')return `<td><select ${a} style="${sb}">${MPE.CF.map(o=>`<option ${o===x?'selected':''} value="${o}">${o||'—'}</option>`).join('')}</select></td>`;
-  if(c.t==='inco')return `<td><select ${a} style="${sb}"><option value="">—</option>${MPE.INCO.map(o=>`<option ${o===x?'selected':''}>${o}</option>`).join('')}</select></td>`;
+  if(c.t==='cf')return `<td><select ${a} style="${sb}min-width:48px">${MPE.CF.map(o=>`<option ${o===x?'selected':''} value="${o}">${o||'—'}</option>`).join('')}</select></td>`;
+  if(c.t==='inco')return `<td><select ${a} style="${sb}min-width:80px"><option value="">—</option>${MPE.INCO.map(o=>`<option ${o===x?'selected':''}>${o}</option>`).join('')}</select></td>`;
   if(c.t==='country')return `<td><select ${a} title="${esc(x)}" style="${sb}min-width:78px;max-width:78px;font-size:11px;padding:2px 2px">${(ctyOk.some(y=>y[0]===x)?ctyOk:[[x,r.region,''],...ctyOk]).map(([cn,rg])=>`<option ${cn===x?'selected':''} value="${esc(cn)}">${esc(cn)}</option>`).join('')}</select></td>`;
   if(c.t==='generic')return `<td><textarea ${a} class="mpgen" rows="2" title="${esc(x)}" style="${sb}width:165px;min-width:165px;font-size:10.5px;line-height:1.25;resize:none" placeholder="type to search…" spellcheck="false">${esc(x)}</textarea></td>`;
-  if(c.t==='long')return `<td>${histHtml(r,c.k)}<textarea rows="1" ${a} style="${sb}min-width:220px">${esc(x)}</textarea></td>`;
-  if(MPE.HIST.includes(c.k))return `<td>${histHtml(r,c.k)}<input ${a} value="${esc(x)}" style="${sb}min-width:140px"></td>`;
-  return `<td><input ${a} value="${esc(x)}" style="${sb}min-width:${c.k==='partner'?95:c.k==='fiNo'?85:c.k==='bdm'?110:120}px${c.k==='partner'?';font-size:11px':''}" ${c.k==='partner'?`title="${esc(x)}"`:''}></td>`;};
+  if(c.t==='long')return `<td>${histHtml(r,c.k)}<textarea rows="1" ${a} style="${sb}min-width:150px">${esc(x)}</textarea></td>`;
+  if(MPE.HIST.includes(c.k))return `<td>${histHtml(r,c.k)}<input ${a} value="${esc(x)}" style="${sb}min-width:105px"></td>`;
+  return `<td><input ${a} value="${esc(x)}" style="${sb}min-width:${c.k==='partner'?95:c.k==='fiNo'?72:c.k==='bdm'?84:c.k==='aiNo'?62:80}px${c.k==='partner'?';font-size:11px':''}" ${c.k==='partner'?`title="${esc(x)}"`:''}></td>`;};
  const lblAt=Math.max(0,cols.findIndex(c=>c.k==='country'));
  const totRow=(t,gi)=>{const cls=t.kind==='country'?'mpt1':t.kind==='region'?'mpt2':'mpt3';const label=t.kind==='country'?`${t.country} – Total`:t.kind==='region'?`${t.region} – Region total`:'GRAND TOTAL';
   return `<tr class="${cls}"><td></td>${cols.map((c,ci)=>MPE.SUMS.includes(c.k)?`<td class="num" data-mpt="${gi}:${c.k}">${fmtN(t.sums[c.k],c.k)}</td>`:ci===lblAt?`<td colspan="1" style="white-space:normal;min-width:78px;font-size:11px">${esc(label)} <span class="muted small">(${t.count})</span></td>`:'<td></td>').join('')}</tr>`;};
