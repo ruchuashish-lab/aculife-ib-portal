@@ -214,7 +214,8 @@ const MODULES=[
  {id:'prt-data',name:'PRT Data',ic:'🧾',desc:'Product Registration Tracker – registrations, renewals, expiries, MOH queries, region-wise.'},
  {id:'field-work',name:'Field Work',ic:'🧭',desc:'Field visit & meeting log – who you met, discussion, action points and TCD, with Excel report.'},
  {id:'working-sheets',name:'Working Sheets',ic:'📑',desc:'Excel sheets sent by Admin for the team to fill – each region sees and fills only its own countries.'},
- {id:'monthly-planner',name:'Monthly Planner',ic:'🗓️',desc:'Month-wise dispatch plan – IB team plans, PPC, Finance and Logistics update their columns; CF rows move to next month.'}
+ {id:'monthly-planner',name:'Monthly Planner',ic:'🗓️',desc:'Month-wise dispatch plan – IB team plans, PPC, Finance and Logistics update their columns; CF rows move to next month.'},
+ {id:'review-sheet',name:'Review Sheet',ic:'🔎',desc:'Sales Projections, IPD NPD, Grid and Priority Dossier – Excel sheets sent by Admin; each region fills its own countries.'}
 ];
 const DEFAULT_SETTINGS={regions:[],countries:{},classes:{}};
 const NOTE_FLOW={Draft:'Draft',Submitted:'Pending admin approval',Approved:'Approved – awaiting CEO sign-off',Final:'Finally approved (CEO)',Rejected:'Rejected',Returned:'Returned for changes'};
@@ -267,7 +268,7 @@ function appVerCheck(v){if(!v)return;if(APP_VER===null){APP_VER=v;return;}if(v==
  b.innerHTML='The portal has been updated. Save your changes, then <button class="btn sm" style="margin-left:6px">Reload now</button>';b.querySelector('button').onclick=()=>location.reload();document.body.appendChild(b);}
 async function api(method,url,body){
  let r;
- try{r=await fetch(url,{method,credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json','X-Requested-With':'aculife-ib'},body:body!==undefined?JSON.stringify(body):undefined});}
+ try{r=await fetch(url,{method,credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json','X-Requested-With':'aculife-ib',...(url.startsWith('/api/worksheets')?wsH():{})},body:body!==undefined?JSON.stringify(body):undefined});}
  catch(e){throw new Error('Cannot reach the portal server. Check your internet connection.');}
  let j=null;try{j=await r.json();}catch(e){}
  appVerCheck(r.headers.get('X-App-Ver'));
@@ -288,7 +289,7 @@ async function safe(p,okMsg){
 }
 // no background refresh while someone is typing a price approval form
 // …and none while a working sheet is open (redrawing would throw the person back to the first row)
-const bgOk=()=>S.user&&!modalOpen&&document.visibilityState==='visible'&&!(S.route==='price-approval'&&typeof PAV!=='undefined'&&PAV.mode==='form')&&!(S.route==='working-sheets'&&typeof WSV!=='undefined'&&WSV&&WSV.open)&&S.route!=='monthly-planner';
+const bgOk=()=>S.user&&!modalOpen&&document.visibilityState==='visible'&&!(S.route==='price-approval'&&typeof PAV!=='undefined'&&PAV.mode==='form')&&!((S.route==='working-sheets'||S.route==='review-sheet')&&typeof WSV!=='undefined'&&WSV&&WSV.open)&&S.route!=='monthly-planner';
 setInterval(()=>{if(bgOk())refresh();},60000);
 document.addEventListener('visibilitychange',()=>{if(bgOk())refresh();});
 
@@ -317,7 +318,7 @@ function bindLogin(){
 }
 
 /* ---------- routing ---------- */
-const ROUTES=['home','approval-notes','priority-sheet','price-approval','sales-data','prt-data','field-work','working-sheets','monthly-planner','login-ids','regions-setup'];
+const ROUTES=['home','approval-notes','priority-sheet','price-approval','sales-data','prt-data','field-work','working-sheets','monthly-planner','review-sheet','login-ids','regions-setup'];
 function route(){const h=(location.hash||'').slice(1);S.route=ROUTES.includes(h)?h:'home';render();}
 window.addEventListener('hashchange',route);
 
@@ -332,7 +333,7 @@ function render(){
  const allowed=r=>r==='home'||(m.modules.includes(r))||(r==='login-ids'&&m.manage)||(r==='regions-setup'&&m.manage);
  if(!allowed(S.route))S.route='home';
  const navMods=MODULES.filter(x=>m.modules.includes(x.id));
- const title={home:'Dashboard','approval-notes':'Approval Notes','priority-sheet':'Task Sheet','price-approval':'Price Approval','sales-data':'Sales Data','prt-data':'PRT Data','field-work':'Field Work','working-sheets':'Working Sheets','monthly-planner':'Monthly Planner','login-ids':'Login IDs & Access','regions-setup':'Regions & Countries'}[S.route];
+ const title={home:'Dashboard','approval-notes':'Approval Notes','priority-sheet':'Task Sheet','price-approval':'Price Approval','sales-data':'Sales Data','prt-data':'PRT Data','field-work':'Field Work','working-sheets':'Working Sheets','monthly-planner':'Monthly Planner','review-sheet':'Review Sheet','login-ids':'Login IDs & Access','regions-setup':'Regions & Countries'}[S.route];
  root.innerHTML=`<div class="app">
  <aside>
   <div class="brand"><div class="mark"><div class="logo">IB</div><div><b>Aculife-IB</b><small>International Business Portal</small></div></div></div>
@@ -367,7 +368,8 @@ function render(){
  const cpw=$('#chpw');if(cpw)cpw.onclick=changePassword;
  const rs=$('#regionSel');if(rs){rs.value=S.region;rs.onchange=()=>{S.region=rs.value;render();};}
  const v=$('#view');
- ({home:homeView,'approval-notes':notesView,'priority-sheet':prioView,'price-approval':priceView,'sales-data':salesView,'prt-data':prtView,'field-work':fwView,'working-sheets':wsView,'monthly-planner':mpView,'login-ids':accessView,'regions-setup':regionsView}[S.route])(v,m);
+ wsUseBook(S.route==='review-sheet'?RSV.book:'');
+ ({home:homeView,'approval-notes':notesView,'priority-sheet':prioView,'price-approval':priceView,'sales-data':salesView,'prt-data':prtView,'field-work':fwView,'working-sheets':wsView,'monthly-planner':mpView,'review-sheet':rsView,'login-ids':accessView,'regions-setup':regionsView}[S.route])(v,m);
 }
 
 /* ---------- Monthly Planner ---------- */
@@ -1503,6 +1505,16 @@ function fwEmail(rows,m){
 
 /* ---------- Working Sheets (Admin uploads an Excel; regions fill their rows) ---------- */
 let WSV={who:null,list:null,open:null,sheet:null,f:{region:'ALL',country:'ALL',show:'all',q:''},dirty:{},lim:200,loading:false};
+// Review Sheet: the same sheets engine, in four books (Working Sheets = book '')
+const RS_BOOKS=[['sales','Sales Projections','📈'],['ipd','IPD NPD','🧪'],['grid','Grid','🔲'],['dossier','Priority Dossier','📂']];
+let WS_BOOK='',WS_STORE={},RSV={book:'sales'};
+function wsH(){return WS_BOOK?{'X-WS-Book':WS_BOOK}:{};}
+function wsUseBook(b){if(b===WS_BOOK)return;WS_STORE[WS_BOOK]=WSV;WS_BOOK=b;WSV=WS_STORE[b]||{who:null,list:null,open:null,sheet:null,f:{region:'ALL',country:'ALL',show:'all',q:''},dirty:{},lim:200,loading:false};}
+function rsView(v,m){
+ v.innerHTML=`<div class="row" style="gap:8px;margin-bottom:12px;flex-wrap:wrap">${RS_BOOKS.map(([k,n,ic])=>`<button class="btn ${RSV.book===k?'p':''}" data-rsb="${k}">${ic} ${esc(n)}</button>`).join('')}</div><div id="rsBody"></div>`;
+ v.querySelectorAll('[data-rsb]').forEach(b=>b.onclick=()=>{if(Object.keys(WSV.dirty||{}).length&&!confirm('You have unsaved changes in this sheet. Leave without saving?'))return;RSV.book=b.dataset.rsb;render();});
+ wsView(v.querySelector('#rsBody'),m);
+}
 const wsDateCol=n=>/\bdate\b|\btcd\b|\bdeadline\b/i.test(n);
 const wsFilledV=v=>v!==''&&v!==null&&v!==undefined;
 // live same-row formulas (from the uploaded Excel), evaluated in the browser
@@ -1517,7 +1529,7 @@ function wsEvalC(t,d){const fn=wsCompileC(t);if(!fn)return '';const v=i=>{const 
 // full row with calculated columns filled in (formulas may use other calculated columns)
 function wsRowC(cols,d,row){if(window.WSE&&row&&(row.fx||!cols.some(c=>typeof c.f==='string')))return WSE.rowFull(cols,row,d);const x=d.slice();for(let p=0;p<3;p++)cols.forEach((c,i)=>{if(typeof c.f==='string')x[i]=wsEvalC(c.f,x);});return x;}
 const wsShow=(c,x)=>{if(typeof x!=='number'||x==='')return String(x===undefined||x===null?'':x);if(c.fmt?/%/.test(c.fmt):(c.f&&/%|growth/i.test(c.n)))return (x*100).toFixed(1)+'%';return Number.isInteger(x)?String(x):x.toFixed(2);};
-async function wsLoadList(){WSV.loading=true;try{WSV.list=await api('GET','/api/worksheets');}catch(e){toast(e.message,true);WSV.list=WSV.list||[];}WSV.loading=false;}
+async function wsLoadList(){const W=WSV;W.loading=true;try{W.list=await api('GET','/api/worksheets');}catch(e){toast(e.message,true);W.list=W.list||[];}W.loading=false;}
 function wsView(v,m){
  if(WSV.who!==m.id)WSV={who:m.id,list:null,open:null,sheet:null,f:{region:'ALL',country:'ALL',show:'all',q:''},cf:{},sort:null,dirty:{},lim:200,loading:false};
  if(WSV.open)return wsSheetView(v,m);
@@ -1525,7 +1537,7 @@ function wsView(v,m){
  const admin=m.role==='Admin';const today_=today();
  const bar=(d,n)=>{const p=n?Math.round(d/n*100):0;return `<div style="display:flex;align-items:center;gap:8px"><div style="flex:1;height:8px;background:#e8edf2;border-radius:6px;overflow:hidden;min-width:80px"><div style="width:${p}%;height:100%;background:${p===100?'var(--ok)':'var(--teal)'}"></div></div><span class="small"><b>${d}</b> / ${n} (${p}%)</span></div>`;};
  v.innerHTML=`
- <div class="row" style="gap:8px;margin-bottom:12px">${m.manage?'<button class="btn p" id="wsUp">＋ Upload working sheet</button>':''}<span class="sp"></span>
+ <div class="row" style="gap:8px;margin-bottom:12px">${m.manage?`<button class="btn p" id="wsUp">＋ Upload ${WS_BOOK?esc((RS_BOOKS.find(b=>b[0]===WS_BOOK)||[])[1])+' sheet':'working sheet'}</button>`:''}<span class="sp"></span>
   <span class="muted small">${m.manage?'Upload any Excel, choose the Country column and the columns the team must fill. Each region sees only its own rows.':admin?'All regions are shown. Uploads are done by ADMIN.':'Sheets sent to your region. Fill the highlighted columns and click Save.'}</span></div>
  ${WSV.list.length?WSV.list.map(w=>{const late=w.status==='open'&&w.due&&w.due<today_&&w.done<w.rows;
   return `<div class="card" style="margin-bottom:12px;padding:14px 16px">
@@ -1542,7 +1554,7 @@ function wsView(v,m){
     <button class="btn p sm" data-wso="${w.id}">${w.status==='open'&&!admin?'Open & fill':'Open'}</button>
     <button class="btn sm" data-wsx="${w.id}">⬇ Excel</button>
     ${m.manage?`<button class="btn sm" data-wst="${w.id}" title="Keep the other tabs (Base, Settings …) the formulas use">📎 Other tabs</button><button class="btn sm" data-wse="${w.id}">Edit</button><button class="btn sm" data-wss="${w.id}" data-st="${w.status==='open'?'closed':'open'}">${w.status==='open'?'Close':'Reopen'}</button><button class="btn sm d" data-wsd="${w.id}">Delete</button>`:''}
-   </div></div></div>`;}).join(''):`<div class="card muted" style="text-align:center;padding:40px">${m.manage?'No working sheets yet – click “Upload working sheet” to send the first one.':'No working sheets for your region right now.'}</div>`}`;
+   </div></div></div>`;}).join(''):`<div class="card muted" style="text-align:center;padding:40px">${m.manage?(WS_BOOK?`No ${esc((RS_BOOKS.find(b=>b[0]===WS_BOOK)||[])[1])} sheet yet – click “Upload” above to send one.`:'No working sheets yet – click “Upload working sheet” to send the first one.'):'No working sheets for your region right now.'}</div>`}`;
  const w=id=>WSV.list.find(x=>x.id===id);
  const up=$('#wsUp');if(up)up.onclick=()=>wsUpload(v,m);
  v.querySelectorAll('[data-wso]').forEach(b=>b.onclick=async()=>{WSV.open=b.dataset.wso;WSV.sheet=null;WSV.dirty={};WSV.lim=200;WSV.cf={};WSV.sort=null;WSV.f={region:'ALL',country:'ALL',show:'all',q:''};wsView(v,m);});
@@ -1566,7 +1578,7 @@ function wsView(v,m){
   <div class="row" style="margin-top:14px"><span class="sp"></span><button class="btn" id="tCx">Cancel</button><button class="btn p" id="tOk">Save</button></div>`,true);
   el.querySelector('#tCx').onclick=close;
   el.querySelector('#tOk').onclick=async()=>{const f=el.querySelector('#tFile').files[0];const team=el.querySelector('#tTeam').checked;const btn=el.querySelector('#tOk');btn.disabled=true;
-   try{if(f){const r=await fetch(`/api/worksheets/${x.id}/tabs?team=${team?1:0}`,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/octet-stream','X-Requested-With':'aculife-ib'},body:f});let j=null;try{j=await r.json();}catch(e){}
+   try{if(f){const r=await fetch(`/api/worksheets/${x.id}/tabs?team=${team?1:0}`,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/octet-stream','X-Requested-With':'aculife-ib',...wsH()},body:f});let j=null;try{j=await r.json();}catch(e){}
      if(!r.ok)throw new Error((j&&j.error)||'Could not read the file');toast(`Tabs kept: ${j.tabs.join(', ')}`+(j.missing&&j.missing.length?` · not found in the file: ${j.missing.join(', ')}`:''),!!(j.missing&&j.missing.length));}
     else await api('PUT','/api/worksheets/'+x.id,{extTeam:team});
     if(WSV.sheet&&WSV.sheet.id===x.id)WSV.sheet=null;await wsLoadList();close();wsView(v,m);}catch(e){toast(e.message,true);btn.disabled=false;}};});
@@ -1577,7 +1589,7 @@ function wsView(v,m){
   el.querySelector('#wCx').onclick=close;el.querySelector('#wOk').onclick=async()=>{try{await api('PUT','/api/worksheets/'+x.id,{title:el.querySelector('#wTitle').value,due:el.querySelector('#wDue').value,instructions:el.querySelector('#wIns').value});toast('Saved');await wsLoadList();close();}catch(e){toast(e.message,true);}};});
 }
 async function wsDownload(id,reg,cty){
- try{toast('Preparing Excel…');const r=await fetch(`/api/worksheets/${id}/export.xlsx?region=${encodeURIComponent(reg||'ALL')}&country=${encodeURIComponent(cty||'ALL')}`,{credentials:'same-origin'});
+ try{toast('Preparing Excel…');const r=await fetch(`/api/worksheets/${id}/export.xlsx?region=${encodeURIComponent(reg||'ALL')}&country=${encodeURIComponent(cty||'ALL')}`,{credentials:'same-origin',headers:wsH()});
   if(!r.ok){let mm='Could not create the Excel file';try{mm=(await r.json()).error||mm;}catch(e){}throw new Error(mm);}
   const cd=r.headers.get('Content-Disposition')||'';saveBlob(await r.blob(),(/filename="([^"]+)"/.exec(cd)||[])[1]||'Working_sheet.xlsx');}catch(e){toast(e.message,true);}
 }
@@ -1603,7 +1615,7 @@ function wsUpload(v,m){
    <label class="f" style="margin-top:10px">Add new columns for the team to fill (optional, separate with commas)<input id="wAdd" placeholder="e.g. Current price, Distributor comment, Expected date"></label>`;
  };
  g('wFile').onchange=async()=>{const f=g('wFile').files[0];if(!f)return;g('wStep').innerHTML='<span class="muted">Reading the file…</span>';g('wGo').disabled=true;
-  try{const r=await fetch('/api/worksheets/parse',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/octet-stream','X-Requested-With':'aculife-ib','X-Filename':encodeURIComponent(f.name)},body:f});
+  try{const r=await fetch('/api/worksheets/parse',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/octet-stream','X-Requested-With':'aculife-ib',...wsH(),'X-Filename':encodeURIComponent(f.name)},body:f});
    let j=null;try{j=await r.json();}catch(e){}if(!r.ok)throw new Error((j&&j.error)||'Could not read the file');P=j;
    g('wStep').innerHTML=`<div class="grid" style="grid-template-columns:2fr 1fr 1fr;gap:10px">
     <label class="f">Title<input id="wTitle" value="${esc(P.file||'Working sheet')}"></label>
@@ -1623,7 +1635,7 @@ function wsUpload(v,m){
 }
 function wsSheetView(v,m){
  const admin=m.role==='Admin';
- if(!WSV.sheet||WSV.sheet.id!==WSV.open){v.innerHTML='<div class="card muted">Opening sheet…</div>';api('GET','/api/worksheets/'+WSV.open).then(x=>{WSV.sheet=x;if(v.isConnected)wsSheetView(v,m);}).catch(e=>{toast(e.message,true);WSV.open=null;wsView(v,m);});return;}
+ if(!WSV.sheet||WSV.sheet.id!==WSV.open){v.innerHTML='<div class="card muted">Opening sheet…</div>';const W_=WSV;api('GET','/api/worksheets/'+W_.open).then(x=>{W_.sheet=x;if(W_===WSV&&v.isConnected)wsSheetView(v,m);}).catch(e=>{toast(e.message,true);W_.open=null;if(W_===WSV&&v.isConnected)wsView(v,m);});return;}
  const W=WSV.sheet;const cols=W.cols;const canEdit=W.status==='open'||admin;if(window.WSE&&WSE.setExt)WSE.setExt(W.extVals||null);
  const done=d=>cols.every((c,i)=>!c.e||wsFilledV(d[i]));
  const val=(r,i)=>{const k=r.id+':'+i;return k in WSV.dirty?WSV.dirty[k]:r.d[i];};
@@ -1662,7 +1674,7 @@ function wsSheetView(v,m){
  const ae=document.activeElement;const foc=oldTbl&&ae&&ae.dataset&&ae.dataset.wr?{r:ae.dataset.wr,i:ae.dataset.wi,s:(()=>{try{return ae.selectionStart;}catch(e){return null;}})()}:(WSV.foc&&WSV.foc.id===W.id&&(!ae||ae===document.body)?WSV.foc:null);
  v.innerHTML=`
  <div class="row" style="gap:8px;margin-bottom:10px;flex-wrap:wrap;align-items:center">
-  <button class="btn sm" id="wsBack">← All working sheets</button>
+  <button class="btn sm" id="wsBack">← All ${WS_BOOK?'sheets':'working sheets'}</button>
   <div style="font-size:17px;font-weight:700;color:var(--navy)">${esc(W.title)}</div>${W.status==='closed'?'<span class="chip" style="background:#eee">Closed – view only</span>':''}
   <span class="sp"></span>${W.due?`<span class="small">Due <b>${fmtD(W.due)}</b></span>`:''}
   <span class="small"><b>${ndone}</b> / ${dataRows.length} rows complete</span>
@@ -1679,6 +1691,7 @@ function wsSheetView(v,m){
   ${cfKeys.length||WSV.sort?`<button class="btn sm d" id="wsClrF">✕ Clear column filters${cfKeys.length?` (${cfKeys.length})`:''}${WSV.sort?' & sort':''}</button>`:''}
   <span class="sp"></span><span class="muted small">${rows.length} rows</span>
   <button class="btn sm" id="wsX">⬇ Excel</button>
+  ${admin?`<button class="btn sm" id="wsFx" title="Give a whole column a formula, e.g. Q4 = Jan + Feb + Mar">ƒ Column formula</button>`:''}
   ${canEdit?`<button class="btn sm" id="wsAdd" title="Add a row at the end of the sheet if something is missing">＋ Add row</button><button class="btn p sm" id="wsSave" ${nd?'':'disabled'}>💾 Save changes${nd?` (${nd})`:''}</button>`:''}
  </div></div>
  <div class="tbl" data-ws="${esc(W.id)}" style="max-height:68vh"><table class="ws" style="zoom:${gridZoom()}"><thead><tr><th>#</th>${regions.length>1?'<th>Region</th>':''}${cols.map((c,i)=>{const on=WSV.cf[i]&&WSV.cf[i].length!==undefined;const so=WSV.sort&&WSV.sort.i===i?(WSV.sort.dir>0?' ▲':' ▼'):'';return `<th data-ci="${i}" style="${c.e?'background:var(--teal);color:#fff':c.f?'background:#ebe6f5':''};white-space:nowrap" title="${c.e?'To be filled':c.f?'Calculated automatically':''}">${esc(c.n)}${c.e?' ✎':c.f?' ƒ':''}${so} <button class="wsfb" data-cf="${i}" title="Filter / sort this column" style="border:1px solid ${on?'#f39c12':'#c9d3dd'};background:${on?'#f39c12':'#fff'};color:${on?'#fff':'#41566b'};border-radius:4px;font-size:10px;padding:0 4px;margin-left:4px;cursor:pointer;line-height:16px">▾</button></th>`;}).join('')}<th>Updated</th></tr></thead><tbody>
@@ -1713,6 +1726,32 @@ function wsSheetView(v,m){
  };
  v.querySelectorAll('[data-wdel]').forEach(b=>b.onclick=async e=>{e.stopPropagation();if(!confirm('Remove this added row?'))return;try{await api('DELETE',`/api/worksheets/${W.id}/rows/${b.dataset.wdel}`);toast('Row removed');reload();}catch(er){toast(er.message,true);}});
  const rerTop=()=>{WSV.toTop=true;rer();}; // filters: back to the first matching row, same columns in view
+ const fxB=v.querySelector('#wsFx');if(fxB)fxB.onclick=()=>{if(Object.keys(WSV.dirty).length){toast('Save your changes first',true);return;}
+  const L=i=>WSE.colL(i);
+  const {el,close}=modal(`<h3 style="margin-top:0">ƒ Formula for a whole column</h3>
+   <p class="small muted" style="margin-top:0">Write the formula with column letters only – the portal puts in each row's number. Example for Q4 = Jan + Feb + Mar plan: <b>=N+O+P</b> or <b>=SUM(N:P)</b>.</p>
+   <label class="f">Column<select id="fxC"><option value="new">＋ New column at the end (${L(cols.length)})</option>${cols.map((c,i)=>`<option value="${i}">${L(i)} · ${esc(c.n)}</option>`).join('')}</select></label>
+   <div id="fxNew" style="display:grid;grid-template-columns:2fr 1fr;gap:10px;margin-top:8px"><label class="f">Name of the new column<input id="fxN" placeholder="e.g. Total FY 26-27 Target"></label>
+    <label class="f">Show as<select id="fxP"><option value="num">Number</option><option value="pct">Percent (%)</option></select></label></div>
+   <div class="small muted" id="fxHelp" style="margin:6px 0 10px"></div>
+   <label class="f">Formula<input id="fxF" placeholder="=N+O+P" autocomplete="off"></label>
+   <div class="small" style="margin-top:10px;font-weight:600">Total rows (country / region / grand totals)</div>
+   <label class="small" style="display:flex;gap:6px;align-items:center"><input type="radio" name="fxT" value="same"> Same formula on the total row's own numbers <span class="muted">– right for %, growth, gap and row sums</span></label>
+   <label class="small" style="display:flex;gap:6px;align-items:center"><input type="radio" name="fxT" value="left"> Copy the total formula of the column on the left</label>
+   <label class="small" style="display:flex;gap:6px;align-items:center"><input type="radio" name="fxT" value="none"> Leave total rows as they are</label>
+   <div class="row" style="margin-top:14px"><span class="sp"></span><button class="btn" id="fxX">Cancel</button><button class="btn p" id="fxOk">Apply to the column</button></div>`);
+  const sel=el.querySelector('#fxC');
+  const setT=v=>{const r=el.querySelector(`input[name=fxT][value=${v}]`);if(r)r.checked=true;};
+  const help=()=>{const nw=sel.value==='new';const i=nw?cols.length:+sel.value;el.querySelector('#fxNew').style.display=nw?'grid':'none';setT(nw?'same':'left');
+   const near=[i-4,i-3,i-2,i-1].filter(k=>k>=0).map(k=>`${L(k)} = ${esc(cols[k].n)}`).join(' · ');el.querySelector('#fxHelp').innerHTML=`This column is <b>${L(i)}</b>.`+(near?` Columns just before it: ${near}`:'');};
+  sel.onchange=help;help();
+  el.querySelector('#fxX').onclick=close;
+  el.querySelector('#fxOk').onclick=async()=>{const f=el.querySelector('#fxF').value.trim();if(!f){toast('Type the formula',true);return;}
+   const b=el.querySelector('#fxOk');b.disabled=true;
+   const nw=sel.value==='new';const nn=el.querySelector('#fxN').value.trim();if(nw&&!nn){toast('Type the name of the new column',true);b.disabled=false;return;}
+   try{const j=await api('PUT',`/api/worksheets/${W.id}/formula`,{col:nw?undefined:+sel.value,newCol:nw?nn:undefined,fmt:nw?el.querySelector('#fxP').value:undefined,formula:f,totals:(el.querySelector('input[name=fxT]:checked')||{}).value||'left'});
+    close();WSV.sheet=null;toast((nw?`Column ${j.letter} “${nn}” added · `:'')+`formula set on ${j.rows} rows`+(j.totals?` and ${j.totals} total lines`:'')+(j.skipped?` · ${j.skipped} total rows had nothing on the left to copy`:''));render();}
+   catch(e){toast(e.message,true);b.disabled=false;}};};
  $('#wsBack').onclick=()=>{if(Object.keys(WSV.dirty).length&&!confirm('You have unsaved changes. Leave without saving?'))return;WSV.open=null;WSV.sheet=null;WSV.dirty={};WSV.pos=null;WSV.foc=null;wsLoadList().then(()=>wsView(v,m));};
  const r1=$('#wsReg');if(r1)r1.onchange=e=>{WSV.f.region=e.target.value;WSV.f.country='ALL';WSV.lim=200;rerTop();};
  $('#wsCty').onchange=e=>{WSV.f.country=e.target.value;WSV.lim=200;rerTop();};
@@ -2161,7 +2200,7 @@ async function accessView(v){
  const missing=regs.filter(r=>!users.some(a=>a.role==='region'&&(a.regions&&a.regions.length?a.regions:[a.region]).includes(r)));
  const regsOf=a=>a.regions&&a.regions.length?a.regions:[a.region].filter(Boolean);
  const regPick=(sel,id)=>`<div id="${id}" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:4px 12px;border:1px solid var(--line);border-radius:6px;padding:8px;max-height:220px;overflow:auto">${regs.map(r=>`<label style="display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" value="${esc(r)}" ${sel.includes(r)?'checked':''}> ${esc(r)}</label>`).join('')}</div>`;
- const modPick=(sel,id,wsAll)=>`<div id="${id}" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:4px 12px;border:1px solid var(--line);border-radius:6px;padding:8px">${MODULES.map(x=>`<label style="display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" value="${x.id}" ${!sel||!sel.length||sel.includes(x.id)?'checked':''}> ${x.ic} ${esc(x.name)}</label>`).join('')}</div>
+ const modPick=(sel,id,wsAll)=>`<div id="${id}" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:4px 12px;border:1px solid var(--line);border-radius:6px;padding:8px">${MODULES.map(x=>x.id==='review-sheet'?`<label style="display:flex;gap:6px;align-items:center;font-weight:400" title="Every IB team login has Review Sheet"><input type="checkbox" value="review-sheet" checked disabled> ${x.ic} ${esc(x.name)} <span class="muted small">(all IB logins)</span></label>`:`<label style="display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" value="${x.id}" ${!sel||!sel.length||sel.includes(x.id)?'checked':''}> ${x.ic} ${esc(x.name)}</label>`).join('')}</div>
    <div class="small" style="margin-top:4px">Quick choice: <a href="#" data-mq="all">All pages</a> · <a href="#" data-mq="working-sheets">Working Sheets only</a></div>
    <label class="small" style="display:flex;gap:6px;align-items:flex-start;margin-top:10px;font-weight:400"><input type="checkbox" id="${id}-all" ${wsAll?'checked':''}><span><b>📑 Working Sheets – full sheet:</b> this login sees and fills <b>all regions' rows</b> (not only its own regions). Other pages still show only its own regions.</span></label>`;
  const modWire=(el,id)=>el.querySelectorAll('[data-mq]').forEach(a=>a.onclick=e=>{e.preventDefault();el.querySelectorAll(`#${id} input`).forEach(i=>{i.checked=a.dataset.mq==='all'||i.value===a.dataset.mq;});});

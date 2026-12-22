@@ -267,7 +267,8 @@ async function auth(req, res, next) {
   }
   // a region login limited to some pages (e.g. "Working Sheets only") cannot use the others
   if (u.role === 'region' && ownMods(u) && ownMods(u).length) {
-    const p = req.baseUrl + req.path; const mods = ownMods(u); const hit = MOD_API.find(([re]) => re.test(p));
+    const p = req.baseUrl + req.path; const mods = ownMods(u); let hit = MOD_API.find(([re]) => re.test(p));
+    if (hit && hit[1] === 'working-sheets' && wsBook(req)) hit = null; // Review Sheet – open to every IB team login
     if (hit && !mods.includes(hit[1])) {
       if (req.method === 'GET' && ['/api/notes', '/api/priority', '/api/fieldwork', '/api/pa'].includes(p)) return res.json([]);
       return res.status(403).json({ error: `This login does not have access to ${MOD_NAME[hit[1]]}` });
@@ -277,15 +278,18 @@ async function auth(req, res, next) {
 }
 const hash = t => crypto.createHash('sha256').update(t).digest('hex');
 // pages of the portal, and the server addresses that belong to each
-const MODS = ['approval-notes', 'priority-sheet', 'price-approval', 'sales-data', 'prt-data', 'field-work', 'working-sheets', 'monthly-planner'];
+const MODS = ['approval-notes', 'priority-sheet', 'price-approval', 'sales-data', 'prt-data', 'field-work', 'working-sheets', 'monthly-planner', 'review-sheet'];
+// Review Sheet: four books of Excel sheets that work like Working Sheets; the browser names the book in the X-WS-Book header
+const WS_BOOKS = { sales: 'Sales Projections', ipd: 'IPD NPD', grid: 'Grid', dossier: 'Priority Dossier' };
+const wsBook = req => { const b = String(req.get('X-WS-Book') || '').trim(); return WS_BOOKS[b] ? b : ''; };
 const MP_TEAMS = ['ppc', 'finance', 'impexp', 'logistics']; // login types that work only in the Monthly Planner
-const MOD_NAME = { 'approval-notes': 'Approval Notes', 'priority-sheet': 'Task Sheet', 'price-approval': 'Price Approval', 'sales-data': 'Sales Data', 'prt-data': 'PRT Data', 'field-work': 'Field Work', 'working-sheets': 'Working Sheets', 'monthly-planner': 'Monthly Planner' };
+const MOD_NAME = { 'approval-notes': 'Approval Notes', 'priority-sheet': 'Task Sheet', 'price-approval': 'Price Approval', 'sales-data': 'Sales Data', 'prt-data': 'PRT Data', 'field-work': 'Field Work', 'working-sheets': 'Working Sheets', 'monthly-planner': 'Monthly Planner', 'review-sheet': 'Review Sheet' };
 const MOD_API = [[/^\/api\/notes(\/|$)/, 'approval-notes'], [/^\/api\/(priority|tasks)(\/|$)/, 'priority-sheet'], [/^\/api\/pa(\/|$)/, 'price-approval'], [/^\/api\/sales(\/|$)/, 'sales-data'], [/^\/api\/prt(\/|$)/, 'prt-data'], [/^\/api\/fieldwork(\/|$)/, 'field-work'], [/^\/api\/worksheets(\/|$)/, 'working-sheets'], [/^\/api\/mp(\/|$)/, 'monthly-planner']];
 const ownMods = u => { let m = null; try { m = JSON.parse(u.modules || 'null'); } catch (e) {} return Array.isArray(m) ? m.filter(x => MODS.includes(x)) : null; };
 function userMods(u) {
   if (u.role === 'stericon') return ['approval-notes', 'priority-sheet', 'sales-data'];
   if (MP_TEAMS.includes(u.role)) return ['monthly-planner'];
-  if (u.role === 'region') { const m = ownMods(u); if (m && m.length) return m; }
+  if (u.role === 'region') { const m = ownMods(u); if (m && m.length) return [...m.filter(x => x !== 'review-sheet'), 'review-sheet']; }
   return MODS.slice();
 }
 const isAdmin = u => u.role === 'admin' || u.role === 'super';
@@ -1054,7 +1058,7 @@ app.post('/api/worksheets', auth, wrap(async (req, res) => {
   // a column is "calculated" only when its data rows hold formulas (not just the TOTAL line)
   head.forEach((_, i) => { if (!cols[i].e && out.some(o => o.f && o.f[i] !== undefined)) cols[i].f = true; });
   if (out.length > 20000) return bad(res, 'Too many rows (max 20,000 per working sheet)');
-  const meta = { cols, top, bottom, countryCol: ci, regionCol: ri, file: P.file, sheet: sh.name, instructions: str(b.instructions, 3000), due: isDate(b.due) ? b.due : '', unmapped: [...unm].slice(0, 50) };
+  const meta = { book: wsBook(req) || undefined, cols, top, bottom, countryCol: ci, regionCol: ri, file: P.file, sheet: sh.name, instructions: str(b.instructions, 3000), due: isDate(b.due) ? b.due : '', unmapped: [...unm].slice(0, 50) };
   const w = await q('INSERT INTO worksheets(title,meta,created_by) VALUES($1,$2,$3) RETURNING id', [str(b.title, 160) || P.file || 'Working sheet', JSON.stringify(meta), req.user.login_id]);
   const id = w.rows[0].id;
   for (let i = 0; i < out.length; i += 1000) {
@@ -1071,7 +1075,7 @@ app.post('/api/worksheets', auth, wrap(async (req, res) => {
 const wsOut = w => ({ id: String(w.id), title: w.title, status: w.status, createdBy: w.created_by, createdAt: w.created_at, updatedAt: w.updated_at, ...parse(w.meta) });
 async function wsLoad(req, res) {
   const w = (await q('SELECT * FROM worksheets WHERE id=$1', [parseInt(req.params.id, 10) || 0])).rows[0];
-  if (!w) { bad(res, 'Working sheet not found', 404); return null; }
+  if (!w || (parse(w.meta).book || '') !== wsBook(req)) { bad(res, 'Sheet not found', 404); return null; }
   return w;
 }
 // rows visible to this user: admins all; region users only their region
@@ -1090,8 +1094,10 @@ app.get('/api/worksheets', auth, wrap(async (req, res) => {
   const regs = await regionsFor(req.user); const admin = wsAll(req.user);
   const ws = (await q('SELECT * FROM worksheets ORDER BY id DESC')).rows;
   const out = [];
+  const book = wsBook(req);
   for (const w of ws) {
     const meta = parse(w.meta);
+    if ((meta.book || '') !== book) continue;
     const rows = (await q(admin ? 'SELECT region, data, fx FROM ws_rows WHERE ws_id=$1' : 'SELECT region, data, fx FROM ws_rows WHERE ws_id=$1 AND region = ANY($2)', admin ? [w.id] : [w.id, regs])).rows.filter(r => !wsIsTot(meta, r));
     if (!admin && !rows.length) continue;
     const by = {};
@@ -1155,6 +1161,56 @@ app.post('/api/worksheets/:id/rows', auth, wrap(async (req, res) => {
     [w.id, seq, region || 'Unmapped', country || null, JSON.stringify(d), Object.keys(fx).length ? JSON.stringify(fx) : null, tpl ? tpl.orow : null, req.user.login_id]);
   await q('UPDATE worksheets SET updated_at=NOW() WHERE id=$1', [w.id]);
   res.json({ ok: true, id: String(r.rows[0].id) });
+}));
+// Admin: give a whole column a formula, e.g. "=N+O+P" (letters = the same row) for a Q4 = Jan + Feb + Mar column.
+// Total rows (and the total lines above / below the data) copy the formula of the column on the left, pointed at this column.
+const WS_REF = /((?:'[^']+'|[A-Za-z_][A-Za-z0-9_.]*)!)?(\$?)([A-Z]{1,3})(\$?)(\d{1,7})(?![A-Za-z0-9_(])/g;
+const wsColN = L => L.split('').reduce((a, c) => a * 26 + c.charCodeAt(0) - 64, 0) - 1;
+function wsColShift(f, from, to) { // references to column `from` now point at column `to` (other columns / tabs untouched)
+  return String(f).split(/("(?:[^"]|"")*")/).map((part, k) => (k % 2 ? part : part.replace(WS_REF, (m, sh, d1, c, d2, r, off, str) => {
+    if (sh || (off > 0 && /[A-Za-z0-9_]/.test(str[off - 1]))) return m; return wsColN(c) === from ? d1 + WSE.colL(to) + d2 + r : m; }))).join('');
+}
+function wsRowFormula(tpl, row) { // "=N+O+P" -> "=N12+O12+P12"; "=N5+O5" (written for row 5) is not used here
+  return '=' + String(tpl).replace(/^=/, '').split(/("(?:[^"]|"")*")/).map((part, k) => (k % 2 ? part : part.replace(/(^|[^A-Za-z0-9_$!.'])(\$?)([A-Z]{1,3})(?![A-Za-z0-9_(!.]|\$?\d)/g, (m, pre, d, c) => pre + d + c + row))).join('');
+}
+app.put('/api/worksheets/:id/formula', auth, wrap(async (req, res) => {
+  if (!isAdmin(req.user)) return bad(res, 'Only an admin can set column formulas', 403);
+  const w = await wsLoad(req, res); if (!w) return;
+  const meta = parse(w.meta); const b = req.body || {};
+  // a new column at the end (e.g. "Total FY 26-27 Target", "Ach %")
+  const newName = str(b.newCol, 120);
+  if (newName && meta.cols.length >= 200) return bad(res, 'This sheet already has the most columns allowed');
+  const col = newName ? meta.cols.length : parseInt(b.col, 10);
+  if (!newName && !meta.cols[col]) return bad(res, 'Choose the column');
+  // total rows: 'same' = the same formula on the total row's own numbers (right for %, gap, sums across a row);
+  // 'left' (or true) = copy the column on the left's total, pointed at this column; false = leave them
+  const totMode = b.totals === 'same' ? 'same' : (b.totals === false || b.totals === 'none') ? 'none' : 'left';
+  const tpl = String(b.formula || '').trim(); if (!/^=?[\s\S]+$/.test(tpl) || tpl.length > 500) return bad(res, 'Type the formula, e.g. =N+O+P');
+  if (/\$?[A-Z]{1,3}\$?\d/.test(tpl.replace(/"(?:[^"]|"")*"/g, '').replace(/[A-Za-z_][A-Za-z0-9_.]*!\$?[A-Z]{1,3}\$?\d+/g, ''))) return bad(res, 'Write only the column letters, without row numbers – e.g. =N+O+P');
+  const rows = (await q('SELECT * FROM ws_rows WHERE ws_id=$1 ORDER BY seq', [w.id])).rows;
+  let nData = 0, nTot = 0, nSkip = 0;
+  for (const r of rows) {
+    const fx = parse(r.fx) || {}; const R = r.orow;
+    if (wsIsTot(meta, r) && totMode !== 'same') {
+      if (totMode === 'none') continue;
+      const left = fx[col - 1]; if (left) { fx[col] = '=' + wsColShift(String(left).replace(/^=/, ''), col - 1, col); nTot++; } else { nSkip++; continue; }
+    } else { if (!R) { nSkip++; continue; } fx[col] = wsRowFormula(tpl, R); if (wsIsTot(meta, r)) nTot++; else nData++; }
+    await q('UPDATE ws_rows SET fx=$1 WHERE id=$2', [JSON.stringify(fx), r.id]);
+  }
+  // the total lines above / below the data
+  for (const k of ['top', 'bottom']) for (const line of meta[k] || []) {
+    const c = line.cells || {}; const left = c[col - 1];
+    const R = k === 'top' ? (meta.top.indexOf(line) + 1) : line.or;
+    if (totMode === 'same' && R) { c[col] = { f: wsRowFormula(tpl, R), v: '' }; line.cells = c; nTot++; continue; }
+    if (totMode === 'left' && left && left.f) { c[col] = { f: '=' + wsColShift(String(left.f).replace(/^=/, ''), col - 1, col), v: '' }; line.cells = c; nTot++; }
+  }
+  meta.cols[col] = { ...(meta.cols[col] || { n: newName, nw: true }), e: false, f: true };
+  if (b.fmt === 'pct') meta.cols[col].fmt = '0.0%';
+  else if (b.fmt === 'num') { const nb = [col - 1, col - 2, col - 3].map(i => meta.cols[i] && meta.cols[i].fmt).find(f => f && !/%/.test(f)); meta.cols[col].fmt = nb || '#,##0.00'; }
+  else if (!meta.cols[col].fmt && meta.cols[col - 1] && meta.cols[col - 1].fmt) meta.cols[col].fmt = meta.cols[col - 1].fmt;
+  if (newName && meta.cols[col - 1] && meta.cols[col - 1].w) meta.cols[col].w = Math.min(18, meta.cols[col - 1].w);
+  await q('UPDATE worksheets SET meta=$1, updated_at=NOW() WHERE id=$2', [JSON.stringify(meta), w.id]);
+  res.json({ ok: true, col, letter: WSE.colL(col), rows: nData, totals: nTot, skipped: nSkip });
 }));
 app.delete('/api/worksheets/:id/rows/:rid', auth, wrap(async (req, res) => {
   const w = await wsLoad(req, res); if (!w) return;
@@ -1639,8 +1695,9 @@ function pushNewSheet(title, regions, meta) {
   setImmediate(() => (async () => {
     if (!(await q('SELECT 1 FROM push_subs LIMIT 1')).rows.length) return;
     const users = (await q("SELECT * FROM users WHERE active AND role='region' AND login_id IN (SELECT login_id FROM push_subs)")).rows
-      .filter(u => userMods(u).includes('working-sheets') && (u.ws_all || userRegions(u).some(r => regions.includes(r))));
-    if (users.length) await notify(users.map(u => u.login_id), { title: '📑 New working sheet to fill', body: `${cut(title, 90)}${meta && meta.due ? '\nPlease fill by ' + meta.due.split('-').reverse().join('-') : ''}`, url: '/#working-sheets', tag: 'ws' });
+      .filter(u => userMods(u).includes(meta && meta.book ? 'review-sheet' : 'working-sheets') && (u.ws_all || userRegions(u).some(r => regions.includes(r))));
+    const rb = meta && meta.book ? WS_BOOKS[meta.book] : '';
+    if (users.length) await notify(users.map(u => u.login_id), { title: rb ? `🔎 New review sheet – ${rb}` : '📑 New working sheet to fill', body: `${cut(title, 90)}${meta && meta.due ? '\nPlease fill by ' + meta.due.split('-').reverse().join('-') : ''}`, url: rb ? '/#review-sheet' : '/#working-sheets', tag: 'ws' });
   })().catch(e => console.warn('Phone reminder:', e.message)));
 }
 // daily reminders (India time, Monday–Saturday): 9 AM – admins' pending list and the team's overdue tasks; 5 PM – tasks not updated today
